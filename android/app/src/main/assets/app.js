@@ -101,6 +101,8 @@ function covered(d, slot) {
   if (dayDiff(ws, d) >= r.keeps) return null;
   return ws;
 }
+// Covered AND the prep is done or still coming up (not skipped).
+function fromPrep(d, slot) { const c = covered(d, slot); if (!c) return false; return !!S.prepDone[key(c)] || dayDiff(today(), c) >= 0; }
 function prepSession(start) {
   const end = windowEnd(start); const items = {};
   for (let d = start; d <= end; d = addDays(d, 1)) for (const slot of SLOTS) {
@@ -234,7 +236,7 @@ function vToday() {
   const tm = addDays(t, 1); const notes = [];
   for (const s of SLOTS) { const r = R(getMeal(tm, s)); if (r && r.night && !covered(tm, s)) notes.push('🌙 Tonight: ' + r.night + ' (' + r.name + ')'); }
   if (isPrepDay(tm)) { const sess = prepSession(tm); sess.list.forEach(x => { if (x.r.night) notes.push('🌙 Tonight: ' + x.r.night + ' (prep day tomorrow)'); }); if (sess.portions) notes.push('🍲 Tomorrow is meal prep day: ' + sess.portions + ' meals, about ' + sess.mins + ' min.'); }
-  const lb = getMeal(tm, 'lunch'); if (lb && tm.getDay() >= 1 && tm.getDay() <= 5 && lb !== 'out' && lb !== 'skip') notes.push('🍱 Tomorrow\'s lunch box: ' + mealName(lb) + (covered(tm, 'lunch') ? ' (from your prep, pack it tonight)' : ''));
+  const lb = getMeal(tm, 'lunch'); if (lb && tm.getDay() >= 1 && tm.getDay() <= 5 && lb !== 'out' && lb !== 'skip') notes.push('🍱 Tomorrow\'s lunch box: ' + mealName(lb) + (fromPrep(tm, 'lunch') ? ' (from your prep, pack it tonight)' : ''));
   if (tm.getDay() === S.settings.shopDay) { const sl = shopList(shopWeek(0)); notes.push('🛒 Shopping tomorrow: ' + sl.buying.length + ' items, about ' + K(sl.total)); }
   if (notes.length) h += `<div class="card"><h2>Tomorrow</h2>${notes.map(n => `<div style="margin:6px 0">${esc(n)}</div>`).join('')}</div>`;
 
@@ -603,11 +605,11 @@ function syncReminders() {
       if (nights.size) add(at(d, s.nightTime), '🌙 Quick job for tomorrow', [...nights].join(' '), 'today');
       // supper
       const sup = getMeal(d, 'supper'); const sr = R(sup);
-      if (sr && !covered(d, 'supper') && !(S.cooked[dk] || {}).supper) add(at(d, s.cookTime), '🍳 Tonight: ' + sr.name, 'Start with: ' + (sr.first || sr.steps[0].t), 'cook:' + dk + ':supper');
-      else if (sr && covered(d, 'supper')) add(at(d, s.cookTime), '🍽️ Supper is ready: ' + sr.name, 'It\'s from your meal prep. Just warm it up.', 'today');
+      if (sr && !fromPrep(d, 'supper') && !(S.cooked[dk] || {}).supper) add(at(d, s.cookTime), '🍳 Tonight: ' + sr.name, 'Start with: ' + (sr.first || sr.steps[0].t), 'cook:' + dk + ':supper');
+      else if (sr && fromPrep(d, 'supper')) add(at(d, s.cookTime), '🍽️ Supper is ready: ' + sr.name, 'It\'s from your meal prep. Just warm it up.', 'today');
       // lunch box for tomorrow
       const lb = getMeal(nx, 'lunch'); const lr = R(lb);
-      if (lr && nx.getDay() >= 1 && nx.getDay() <= 5) add(at(d, s.packTime), '🍱 Lunch box for tomorrow', covered(nx, 'lunch') ? 'Pack ' + lr.name + ' from the fridge now.' : lr.name + ' needs cooking. Do it tonight or early tomorrow.', 'today');
+      if (lr && nx.getDay() >= 1 && nx.getDay() <= 5) add(at(d, s.packTime), '🍱 Lunch box for tomorrow', fromPrep(nx, 'lunch') ? 'Pack ' + lr.name + ' from the fridge now.' : lr.name + ' needs cooking. Do it tonight or early tomorrow.', 'today');
     }
     // chores
     for (const c of S.chores) if (c.time) for (let i = 0; i < 14; i++) { const d = addDays(t, i); if (c.days.includes(d.getDay()) && !(S.choreDone[key(d)] || {})[c.id]) add(at(d, c.time), c.emoji + ' ' + c.name, 'About ' + c.mins + ' min. Just start for 5 minutes.', 'chores'); }
