@@ -211,8 +211,8 @@ const DEFAULT_RECIPES = [
 const DEFAULT_CHORES = [
   { id: 'dishes', name: 'Wash the dishes', emoji: '🍽️', days: [0, 1, 2, 3, 4, 5, 6], time: '', mins: 15 },
   { id: 'sweep', name: 'Sweep and mop', emoji: '🧹', days: [3, 6], time: '', mins: 30 },
-  { id: 'laundry', name: 'Laundry', emoji: '🧺', days: [6], time: '10:00', mins: 60 },
-  { id: 'iron', name: 'Iron work clothes for the week', emoji: '👔', days: [0], time: '16:00', mins: 40 },
+  { id: 'laundry', name: 'Laundry', emoji: '🧺', days: [6], time: '', mins: 60 },
+  { id: 'iron', name: 'Iron work clothes for the week', emoji: '👔', days: [0], time: '', mins: 40 },
   { id: 'bathroom', name: 'Clean bathroom and toilet', emoji: '🚿', days: [0], time: '', mins: 30 },
   { id: 'rubbish', name: 'Take out the rubbish', emoji: '🗑️', days: [2, 6], time: '', mins: 5 },
   { id: 'sheets', name: 'Change bed sheets', emoji: '🛏️', days: [6], time: '', mins: 15 },

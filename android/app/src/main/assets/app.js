@@ -47,11 +47,11 @@ function fresh() {
     ing: r.ing.map(([k, q]) => ({ k, q })), steps: r.steps.map(s => (s.ns ? { t: s.t, mins: s.mins || 0, ns: true } : { t: s.t, mins: s.mins || 0 }))
   }));
   return {
-    v: 2,
+    v: 3,
     settings: {
       name: 'Edward', foodBudget: 150000, outCost: 3000,
-      people: 1, fridge: null, oven: true, bases: ['rice', 'pasta', 'potato'], prots: ['chicken', 'meat', 'beans'], choreTime: '18:30',
-      prepDays: [0, 2, 4], prepTime: '17:30', shopDay: 6, shopTime: '08:00', planDay: 5, planTime: '19:00',
+      people: 1, fridge: null, oven: true, bases: ['rice', 'pasta', 'potato'], prots: ['chicken', 'meat', 'beans'], eatB: '06:45', eatBW: '08:30', eatLW: '12:30', bakeTime: '14:00', choreStart: '09:00',
+      prepDays: [0, 2, 4], prepTime: '17:30', shopDay: 6, shopTime: '09:00', planDay: 5, planTime: '19:00',
       cookTime: '17:45', packTime: '20:30', nightTime: '20:00', reminders: true
     },
     prices: JSON.parse(JSON.stringify(DEFAULT_PRICES)),
@@ -69,9 +69,12 @@ function load() {
   if (!S || !S.settings) S = fresh();
   const f = fresh();
   if ((S.v || 1) < 2) upgrade(f);
+  if (S.v < 3) upgrade3();
   for (const k of Object.keys(f)) if (S[k] === undefined) S[k] = f[k];
   for (const k of Object.keys(f.settings)) if (S.settings[k] === undefined) S.settings[k] = f.settings[k];
 }
+// Version 3 gives everything a start time. Chore times you set yourself stay.
+function upgrade3() { S.chores.forEach(c => { if (!c.mine) c.time = ''; }); if (S.settings.shopTime === '08:00') S.settings.shopTime = '09:00'; S.v = 3; }
 // Version 1 was mostly empty. Keep what was typed in, add the new recipes, and let the planner start clean.
 function upgrade(f) {
   for (const r of f.recipes) { const old = S.recipes.find(x => x.id === r.id); if (!old) S.recipes.push(r); else for (const k of ['vt', 'sum', 'weekend', 'bake', 'oven', 'dry']) if (old[k] === undefined) old[k] = r[k]; if (old && !old.video) old.video = r.video; }
@@ -267,9 +270,75 @@ function pic(r, big) {
   const id = vidId(r.video); const src = r.thumb && r.thumb.startsWith('data:image/') ? r.thumb : id ? `https://i.ytimg.com/vi/${id}/${big ? 'hqdefault' : 'mqdefault'}.jpg` : '';
   return `<div class="${big ? 'hero-pic' : 'pic'}"><span>${esc(r.emoji)}</span>${src ? `<img src="${src}" alt="" onerror="this.remove()">` : ''}</div>`;
 }
+// ---------------------------------------------------------------- start times
+const mm = t => { const [h, m] = hm(t); return h * 60 + m; };
+const clock = m => { m = Math.max(0, Math.min(1439, m)); return pad(Math.floor(m / 60)) + ':' + pad(m % 60); };
+// When does a work-day lunch box that isn't left over from a cooking day get made?
+function lunchWhen(d) { const r = R(getMeal(d, 'lunch')); return !r ? '' : fromPrep(d, 'lunch') ? 'packed' : (r.mins <= 30 || !S.settings.fridge) ? 'morning' : 'night'; }
+// Everything in one day, in time order: meals, cooking, packing, shopping and chores.
+function dayPlan(d) {
+  const s = S.settings, out = [], dk = key(d), nx = addDays(d, 1), work = isWork(d); const id = x => getMeal(d, x), r = x => R(getMeal(d, x));
+  const put = (a, mins, o) => { mins = Math.ceil(mins / 5) * 5; out.push({ a, b: a + mins, ...o }); return a + mins; };
+  const meal = (slot, a, mins, note) => put(a, mins, { type: 'meal', slot, id: id(slot), note });
+  const bf = r('breakfast'); const up = n => Math.ceil(n / 5) * 5; const bfAt = mm(work ? s.eatB : s.eatBW) - (bf ? up(bf.mins) : 0);
+  if (bf) meal('breakfast', bfAt, bf.mins, 'cook'); else if (id('breakfast') === 'out') meal('breakfast', bfAt, 0, '');
+  const lu = r('lunch');
+  if (work) {
+    if (lu && lunchWhen(d) === 'morning') put(bfAt - up(lu.mins), lu.mins, { type: 'make', emoji: '🍱', text: 'Make your lunch box: ' + lu.name, rid: lu.id, slot: 'lunch' });
+    if (id('lunch') && id('lunch') !== 'skip') meal('lunch', 720, 0, 'at work');
+  } else if (lu) { const ready = isReady(d, 'lunch') || fromPrep(d, 'lunch'); const n = ready ? 10 : up(lu.mins); meal('lunch', mm(s.eatLW) - n, n + 30, ready ? 'heat' : 'cook'); }
+  else if (id('lunch') === 'out') meal('lunch', mm(s.eatLW), 30, '');
+  const sn = r('snack'); if (sn) { if (sn.bake && !covered(d, 'snack')) meal('snack', mm(s.bakeTime), sn.mins, 'cook'); else meal('snack', work ? 600 : 945, 0, sn.bake ? 'made' : ''); }
+  if (d.getDay() === s.shopDay) put(mm(s.shopTime), 90, { type: 'shop', emoji: '🛒', text: 'Food shopping' });
+  // evening
+  const sess = isPrepDay(d) && s.fridge ? prepSession(d) : null; const su = r('supper'); let free = mm(s.cookTime);
+  const cs = covered(d, 'supper');
+  if (sess && sess.portions) { free = put(mm(s.prepTime), sess.mins, { type: 'cook', emoji: '🍲', text: 'Cook ' + sess.portions + ' meals: ' + sess.list.map(x => x.r.name).join(', '), dk }); }
+  if (su) {
+    const today0 = cs && key(cs) === dk; const ready = !today0 && fromPrep(d, 'supper'); const n = today0 ? 0 : ready ? 10 : su.mins;
+    free = meal('supper', Math.max(free, mm(s.cookTime)), n, today0 ? 'fresh' : ready ? 'heat' : 'cook') + 30;
+  } else if (id('supper') === 'out') free = meal('supper', Math.max(free, 1110), 30, '');
+  const nl = R(getMeal(nx, 'lunch'));
+  if (nl && isWork(nx) && lunchWhen(nx) === 'night') free = put(free, nl.mins, { type: 'make', emoji: '🍱', text: "Cook tomorrow's lunch box: " + nl.name, rid: nl.id });
+  // chores fit into the gaps: weekend mornings, or after supper on work days. Dishes always come after supper.
+  const chores = key(d) === key(today()) ? choresToday() : choresOn(d);
+  const fit = (from, n) => { let a = from; for (let again = true; again;) { again = false; for (const o of out) if (o.b > o.a && a < o.b && a + n > o.a) { a = o.b; again = true; } } return a; };
+  chores.filter(c => c.time).forEach(c => put(mm(c.time), c.mins, { type: 'chore', c }));
+  chores.filter(c => !c.time && c.id === 'dishes').forEach(c => put(fit(free, c.mins), c.mins, { type: 'chore', c }));
+  chores.filter(c => !c.time && c.id !== 'dishes').sort((a, b) => (work ? a.mins - b.mins : b.mins - a.mins)).forEach(c => put(fit(work ? free : mm(s.choreStart), c.mins), c.mins, { type: 'chore', c }));
+  if (nl && isWork(nx) && lunchWhen(nx) === 'packed') put(fit(Math.max(mm(s.packTime), free), 5), 5, { type: 'pack', emoji: '🍱', text: "Pack tomorrow's lunch box: " + nl.name, rid: nl.id });
+  const nights = nightJobs(d); if (nights.length) put(mm(s.nightTime), 0, { type: 'night', emoji: '🌙', text: nights.join(' ') });
+  return out.sort((x, y) => x.a - y.a || x.b - y.b);
+}
+function nightJobs(d) {
+  const nx = addDays(d, 1), n = new Set(); if (isPrepDay(nx)) prepSession(nx).list.forEach(x => x.r.night && n.add(x.r.night));
+  for (const sl of SLOTS) { const r = R(getMeal(nx, sl)); if (r && r.night && !covered(nx, sl)) n.add(r.night); } return [...n];
+}
+const choreAt = (d, id) => { const o = dayPlan(d).find(x => x.type === 'chore' && x.c.id === id); return o ? clock(o.a) : ''; };
+function vTimeline(d) {
+  const dk = key(d), isT = dk === key(today()), items = dayPlan(d); const now = new Date().getHours() * 60 + new Date().getMinutes();
+  if (!items.length) return '<div class="card empty-state">Nothing planned for this day.</div>';
+  return `<div class="card">` + items.map(o => {
+    let icon = `<div class="tic">${o.emoji || ''}</div>`, name = o.text, sub = '', done = false, btn = '', open = o.rid ? `data-act="recipe" data-id="${o.rid}"` : '';
+    const range = o.b > o.a + 2 ? clock(o.a) + ' to ' + clock(o.b) : '';
+    if (o.type === 'meal') {
+      const r = R(o.id); done = !!(S.cooked[dk] || {})[o.slot]; name = r ? r.name : mealName(o.id); if (r) { icon = pic(r); open = `data-act="recipe" data-id="${r.id}"`; }
+      sub = slotLabel(o.slot, d) + ({ cook: ` · start cooking, ${r ? r.mins : 0} min`, heat: ' · already cooked, just heat it', fresh: ' · eat, straight from the pot', 'at work': ' · eat at work', made: ' · already baked' }[o.note] || '');
+      if (isT && o.id !== 'skip') btn = `<button class="check ${done ? 'on' : ''}" data-act="ate" data-d="${dk}" data-s="${o.slot}" aria-label="Done">${done ? '✓' : ''}</button>`;
+    } else if (o.type === 'chore') {
+      icon = `<div class="tic">${esc(o.c.emoji)}</div>`; name = o.c.name; done = choreDoneOn(o.c, d); sub = range + (o.c.late ? ' · missed on ' + o.c.late : ''); open = done || !isT ? '' : `data-act="choreTimer" data-id="${o.c.id}"`;
+      if (isT) btn = `<button class="check ${done ? 'on' : ''}" data-act="chore" data-id="${o.c.id}" data-d="${dk}" aria-label="Done">${done ? '✓' : ''}</button>`;
+    } else if (o.type === 'cook') { done = !!S.prepDone[dk]; sub = range + (done ? ' · done' : ''); if (isT && !done) btn = `<button class="btn sm" data-act="prep" data-k="${dk}">Start</button>`; }
+    else if (o.type === 'shop') { const off = dayDiff(today(), d); const sl = off <= 7 ? shopList(off <= 1 ? 0 : 1) : null; sub = sl ? sl.buying.length + ' things, about ' + K(sl.total) : range; open = 'data-tab="shop"'; }
+    else if (o.type === 'make') { sub = range; if (isT && o.slot) btn = `<button class="btn sm" data-act="cookOnly" data-id="${o.rid}">Start</button>`; }
+    else if (o.type === 'pack') sub = 'From the fridge';
+    else sub = 'For tomorrow';
+    return `<div class="tl ${done ? 'done' : ''} ${isT && !done && o.b > o.a && now >= o.a && now < o.b ? 'now' : ''}"><div class="tm">${clock(o.a)}</div>${icon}<div class="grow" ${open}><div class="nm">${esc(name)}</div><div class="small muted">${esc(sub)}</div></div>${btn}</div>`;
+  }).join('') + `</div>`;
+}
 // ---------------------------------------------------------------- UI state
-const ui = { tab: 'today', mealView: 'week', weekOff: 0, shopView: 'now', recipeQ: '', choreView: 'today' };
-function setTab(t) { ui.tab = t; render(); window.scrollTo(0, 0); }
+const ui = { tab: 'today', day: '', mealView: 'week', weekOff: 0, shopView: 'now', recipeQ: '', choreView: 'today' };
+function setTab(t) { ui.tab = t; ui.day = ''; render(); window.scrollTo(0, 0); }
 
 function render() {
   ensurePlan();
@@ -310,12 +379,18 @@ function vToday() {
   const hi = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   let h = `<div class="muted small" style="margin:2px 4px">${DAYS_LONG[t.getDay()]} ${t.getDate()} ${MONTHS[t.getMonth()]}</div>`;
   h += `<div class="big" style="margin:2px 4px 8px">${hi}, ${esc(S.settings.name)} 👋</div>`;
+  if (ui.day && ui.day <= key(t)) ui.day = '';
+  h += `<div class="days">${Array.from({ length: 14 }, (_, i) => { const d = addDays(t, i), k = key(d); return `<button class="${(ui.day || key(t)) === k ? 'on' : ''}" data-act="day" data-k="${k}"><small>${i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : DAYS[d.getDay()]}</small><b>${d.getDate()}</b></button>`; }).join('')}</div>`;
+  if (ui.day) {
+    const d = parse(ui.day);
+    return h + `<div class="section-t">${DAYS_LONG[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}${isPrepDay(d) ? ' · cooking day' : ''}</div>` + vTimeline(d) + `<button class="btn alt wide" data-act="dayMeals" data-k="${ui.day}">Change these meals</button>`;
+  }
 
   // Prep day hero
   if (isPrepDay(t)) {
     const sess = prepSession(t);
     if (sess.portions && !S.prepDone[key(t)]) {
-      h += `<div class="card hero"><div class="small muted">COOKING DAY</div><div class="big" style="margin:4px 0">Cook ${sess.portions} meals in about ${sess.mins} min</div>
+      h += `<div class="card hero"><div class="small muted">COOKING DAY · START AT ${S.settings.prepTime}</div><div class="big" style="margin:4px 0">Cook ${sess.portions} meals in about ${sess.mins} min</div>
       <div class="small muted" style="margin-bottom:10px">${sess.list.map(x => `<div class="row" style="margin:6px 0" data-act="recipe" data-id="${x.r.id}">${pic(x.r)}<div>${esc(x.r.name)} ×${x.n}</div></div>`).join('')}</div>
       <button class="btn wide" data-act="prep" data-k="${key(t)}">▶ Start cooking</button>
       <div class="small muted" style="margin-top:8px">You only have to do step 1. Most people keep going once they start.</div></div>`;
@@ -329,7 +404,7 @@ function vToday() {
   if (nu) {
     const r = R(nu.id); const cov = covered(nu.d, nu.slot);
     const ready = isReady(nu.d, nu.slot); const r1 = cov && !ready;
-    h += `<div class="card ${isPrepDay(t) && !S.prepDone[key(t)] ? '' : 'hero'}"><div class="small muted">NEXT UP · ${slotLabel(nu.slot, t).toUpperCase()}</div>
+    h += `<div class="card ${isPrepDay(t) && !S.prepDone[key(t)] ? '' : 'hero'}"><div class="small muted">NEXT UP · ${slotLabel(nu.slot, t).toUpperCase()}${(x => x ? ' · ' + ({ cook: 'START AT ', heat: 'HEAT AT ' }[x.note] || '') + clock(x.a) : '')(dayPlan(t).find(x => x.type === 'meal' && x.slot === nu.slot))}</div>
       ${`<div data-act="recipe" data-id="${r.id}">${pic(r, 1)}</div>`}<div class="big" style="margin:8px 0 4px">${esc(r.name)}</div>`;
     if (ready) h += `<div class="small muted" style="margin-bottom:10px">Already cooked. Heat it until steaming hot.</div>
       <button class="btn wide" data-act="ate" data-d="${key(t)}" data-s="${nu.slot}">✓ Warmed up and eaten</button>`;
@@ -338,40 +413,12 @@ function vToday() {
     h += `</div>`;
   }
 
-  // Today's meals
-  h += `<div class="card"><h2>Today's meals</h2>`;
-  let any = false;
-  for (const s of SLOTS) {
-    const id = getMeal(t, s); const done = (S.cooked[key(t)] || {})[s];
-    any = any || !!id; const rr = R(id);
-    h += `<div class="slot">${rr ? `<div data-act="recipe" data-id="${rr.id}">${pic(rr)}</div>` : ''}<div class="lbl" style="display:none">${slotLabel(s, t)}</div><div class="meal ${id ? '' : 'empty'}"><div class="small muted">${slotLabel(s, t)}${isReady(t, s) ? ' · ready, just heat it' : ''}</div>${id ? esc(rr ? rr.name : mealName(id)) : 'Nothing planned'}</div>`;
-    if (id && id !== 'skip') h += `<button class="check ${done ? 'on' : ''}" data-act="ate" data-d="${key(t)}" data-s="${s}" aria-label="Done">${done ? '✓' : ''}</button>`;
-    else if (!id) h += `<button class="btn sm alt" data-act="pick" data-d="${key(t)}" data-s="${s}">Pick</button>`;
-    h += `</div>`;
-  }
-  if (!any) h += `<div class="tip" style="margin-top:8px">No meals planned yet. You cleared this week. Go to <b>Meals</b> and tap <b>New plan</b>.</div>`;
-  h += `</div>`;
+  h += `<div class="section-t">Your day</div>` + vTimeline(t);
+  if (!SLOTS.some(x => getMeal(t, x))) h += `<div class="tip">No meals planned. You cleared this week. Go to <b>Meals</b> and tap <b>New plan</b>.</div>`;
 
   // Just 5 minutes
   h += `<div class="card"><h2>Can't get started?</h2><div class="muted small" style="margin-bottom:10px">Set a 5-minute timer and do anything small: wash 3 dishes, chop 1 onion, wipe the counter. Stop after 5 minutes if you want.</div>
     <button class="btn orange wide" data-act="five">⏱ Just 5 minutes</button></div>`;
-
-  // Chores today
-  const ch = choresToday();
-  if (ch.length) {
-    const dn = S.choreDone[key(t)] || {};
-    h += `<div class="card list"><h2>Chores today</h2>` + ch.map(c => `<div class="item ${dn[c.id] ? 'done' : ''}"><div class="emoji">${c.emoji}</div><div class="grow">${esc(c.name)}<div class="small muted">${c.mins} min${c.late ? ' · missed on ' + c.late : ''}${c.time ? ' · ' + c.time : ''}</div></div>
-      ${dn[c.id] ? '' : `<button class="btn sm alt" data-act="choreTimer" data-id="${c.id}">Start</button>`}
-      <button class="check ${dn[c.id] ? 'on' : ''}" data-act="chore" data-id="${c.id}" data-d="${key(t)}">${dn[c.id] ? '✓' : ''}</button></div>`).join('') + `</div>`;
-  }
-
-  // Tomorrow
-  const tm = addDays(t, 1); const notes = [];
-  for (const s of SLOTS) { const r = R(getMeal(tm, s)); if (r && r.night && !covered(tm, s)) notes.push('🌙 Tonight: ' + r.night + ' (' + r.name + ')'); }
-  if (isPrepDay(tm)) { const sess = prepSession(tm); sess.list.forEach(x => { if (x.r.night) notes.push('🌙 Tonight: ' + x.r.night + ' (prep day tomorrow)'); }); if (sess.portions) notes.push('🍲 Tomorrow is a cooking day: ' + sess.portions + ' meals, about ' + sess.mins + ' min.'); }
-  const lb = getMeal(tm, 'lunch'); if (lb && tm.getDay() >= 1 && tm.getDay() <= 5 && lb !== 'out' && lb !== 'skip') notes.push('🍱 Tomorrow\'s lunch box: ' + mealName(lb) + (fromPrep(tm, 'lunch') ? ' (from your prep, pack it tonight)' : ''));
-  if (tm.getDay() === S.settings.shopDay) { const sl = shopList(0); notes.push('🛒 Shopping tomorrow: ' + sl.buying.length + ' items, about ' + K(sl.total)); }
-  if (notes.length) h += `<div class="card"><h2>Tomorrow</h2>${notes.map(n => `<div style="margin:6px 0">${esc(n)}</div>`).join('')}</div>`;
 
   const st = streak();
   h += `<div class="card row"><div class="emoji">🔥</div><div class="grow"><b>${st} day${st === 1 ? '' : 's'}</b> of cooking at home in a row<div class="small muted">Tick meals as you eat them to keep it going.</div></div></div>`;
@@ -391,11 +438,11 @@ function vWeek() {
   for (let i = 0; i < 7; i++) {
     const d = addDays(ws, i); const isT = key(d) === key(today());
     if (d < today() && !SLOTS.some(x => getMeal(d, x))) continue;
-    h += `<div class="card day ${isT ? 'today' : ''}"><div class="row"><b class="grow">${DAYS_LONG[d.getDay()]} ${d.getDate()}${isT ? ' · today' : ''}</b>${isPrepDay(d) ? '<span class="pill o">🍲 Cook</span>' : ''}${d.getDay() === S.settings.shopDay ? ' <span class="pill">🛒 Shop</span>' : ''}</div>`;
+    h += `<div class="card day ${isT ? 'today' : ''}" data-day="${key(d)}" style="scroll-margin-top:70px"><div class="row"><b class="grow">${DAYS_LONG[d.getDay()]} ${d.getDate()}${isT ? ' · today' : ''}</b>${isPrepDay(d) ? '<span class="pill o">🍲 Cook ' + S.settings.prepTime + '</span>' : ''}${d.getDay() === S.settings.shopDay ? ' <span class="pill">🛒 Shop</span>' : ''}</div>`;
     for (const s of SLOTS) {
       const id = getMeal(d, s); const cov = covered(d, s);
       const r = R(id); const past = d < today();
-      h += `<div class="slot">${r ? `<div data-act="recipe" data-id="${r.id}">${pic(r)}</div>` : ''}<div class="meal ${id ? '' : 'empty'}" data-act="pick" data-d="${key(d)}" data-s="${s}"><div class="small muted">${slotLabel(s, d)}${cov && key(cov) !== key(d) ? ` · made ${DAYS[cov.getDay()]}` : ''}</div>${id ? esc(r ? r.name : mealName(id)) : '+ add'}</div>${r && !past ? `<button class="iconbtn" data-act="swap" data-d="${key(d)}" data-s="${s}" aria-label="Swap this meal">↻</button>` : ''}</div>`;
+      h += `<div class="slot">${r ? `<div data-act="recipe" data-id="${r.id}">${pic(r)}</div>` : ''}<div class="meal ${id ? '' : 'empty'}" data-act="pick" data-d="${key(d)}" data-s="${s}"><div class="small muted">${slotLabel(s, d)}${cov && key(cov) !== key(d) ? ` · made ${DAYS[cov.getDay()]}` : ''}${(o => o ? ' · start ' + clock(o.a) : '')(dayPlan(d).find(o => o.type === 'meal' && o.slot === s && o.note === 'cook'))}</div>${id ? esc(r ? r.name : mealName(id)) : '+ add'}</div>${r && !past ? `<button class="iconbtn" data-act="swap" data-d="${key(d)}" data-s="${s}" aria-label="Swap this meal">↻</button>` : ''}</div>`;
     }
     h += `</div>`;
   }
@@ -474,18 +521,19 @@ function vChores() {
   const t = today();
   if (ui.choreView === 'today') {
     const ch = choresToday(); const dn = S.choreDone[key(t)] || {};
+    const when = Object.fromEntries(dayPlan(t).filter(o => o.type === 'chore').map(o => [o.c.id, o])); ch.sort((a, b) => when[a.id].a - when[b.id].a);
     const left = ch.filter(c => !dn[c.id]);
     h += `<div class="card"><div class="big">${left.length ? left.length + ' to do today' : 'All done today 🎉'}</div><div class="small muted">About ${left.reduce((s, c) => s + c.mins, 0)} minutes in total</div></div>`;
     if (left.length) h += `<button class="btn orange wide" data-act="choreTimer" data-id="${left.sort((a, b) => a.mins - b.mins)[0].id}">▶ Start with the quickest one</button>`;
-    h += `<div class="card list">` + (ch.length ? ch.map(c => `<div class="item ${dn[c.id] ? 'done' : ''}"><div class="emoji">${c.emoji}</div><div class="grow">${esc(c.name)}<div class="small muted">${c.mins} min${c.late ? ' · missed on ' + c.late : ''}${c.time ? ' · reminder ' + c.time : ''}</div></div>${dn[c.id] ? '' : `<button class="btn sm alt" data-act="choreTimer" data-id="${c.id}">Start</button>`}<button class="check ${dn[c.id] ? 'on' : ''}" data-act="chore" data-id="${c.id}" data-d="${key(t)}">${dn[c.id] ? '✓' : ''}</button></div>`).join('') : '<div class="empty-state">No chores today. Rest.</div>') + `</div>`;
+    h += `<div class="card list">` + (ch.length ? ch.map(c => `<div class="item ${dn[c.id] ? 'done' : ''}"><div class="emoji">${c.emoji}</div><div class="grow">${esc(c.name)}<div class="small muted"><b>${clock(when[c.id].a)}</b> · ${c.mins} min${c.late ? ' · missed on ' + c.late : ''}</div></div>${dn[c.id] ? '' : `<button class="btn sm alt" data-act="choreTimer" data-id="${c.id}">Start</button>`}<button class="check ${dn[c.id] ? 'on' : ''}" data-act="chore" data-id="${c.id}" data-d="${key(t)}">${dn[c.id] ? '✓' : ''}</button></div>`).join('') : '<div class="empty-state">No chores today. Rest.</div>') + `</div>`;
   } else if (ui.choreView === 'week') {
     const ws = t;
     for (let i = 0; i < 7; i++) {
-      const d = addDays(ws, i); const ch = choresOn(d); const dn = S.choreDone[key(d)] || {};
-      h += `<div class="card ${key(d) === key(t) ? 'day today' : 'day'}"><b>${DAYS_LONG[d.getDay()]} ${d.getDate()}</b>` + (ch.length ? ch.map(c => `<div class="slot ${dn[c.id] ? 'done' : ''}"><div class="emoji" style="font-size:18px">${c.emoji}</div><div class="grow">${esc(c.name)}</div><button class="check ${dn[c.id] ? 'on' : ''}" data-act="chore" data-id="${c.id}" data-d="${key(d)}">${dn[c.id] ? '✓' : ''}</button></div>`).join('') : '<div class="small muted">Free day</div>') + `</div>`;
+      const d = addDays(ws, i); const pl = dayPlan(d).filter(o => o.type === 'chore'); const ch = pl.map(o => ({ ...o.c, at: clock(o.a) })); const dn = S.choreDone[key(d)] || {};
+      h += `<div class="card ${key(d) === key(t) ? 'day today' : 'day'}"><b>${DAYS_LONG[d.getDay()]} ${d.getDate()}</b>` + (ch.length ? ch.map(c => `<div class="slot ${dn[c.id] ? 'done' : ''}"><div class="tm">${c.at}</div><div class="emoji" style="font-size:18px">${c.emoji}</div><div class="grow">${esc(c.name)}</div><button class="check ${dn[c.id] ? 'on' : ''}" data-act="chore" data-id="${c.id}" data-d="${key(d)}">${dn[c.id] ? '✓' : ''}</button></div>`).join('') : '<div class="small muted">Free day</div>') + `</div>`;
     }
   } else {
-    h += `<div class="tip" style="margin:8px 0">The app picks the days: long jobs at the weekend, little on cooking days. If you change a chore, your days are kept.</div><div class="row"><button class="btn grow" data-act="editChore">+ Add a chore</button><button class="btn alt" data-act="spread">Spread again</button></div><div class="card list">` + S.chores.map(c => `<div class="item" data-act="editChore" data-id="${c.id}"><div class="emoji">${c.emoji}</div><div class="grow">${esc(c.name)}<div class="small muted">${c.days.length === 7 ? 'Every day' : c.days.map(x => DAYS[x]).join(', ')} · ${c.mins} min${c.time ? ' · reminder ' + c.time : ''}</div></div><div class="muted">›</div></div>`).join('') + `</div>`;
+    h += `<div class="tip" style="margin:8px 0">The app picks the days: long jobs at the weekend, little on cooking days. If you change a chore, your days are kept.</div><div class="row"><button class="btn grow" data-act="editChore">+ Add a chore</button><button class="btn alt" data-act="spread">Spread again</button></div><div class="card list">` + S.chores.map(c => `<div class="item" data-act="editChore" data-id="${c.id}"><div class="emoji">${c.emoji}</div><div class="grow">${esc(c.name)}<div class="small muted">${c.days.length === 7 ? 'Every day' : c.days.map(x => DAYS[x]).join(', ')} · ${c.mins} min · ${c.time ? 'starts ' + c.time : 'app picks the time'}</div></div><div class="muted">›</div></div>`).join('') + `</div>`;
   }
   return h;
 }
@@ -654,7 +702,7 @@ function choreSheet(id) {
   sheet(`<h3>${id ? 'Edit chore' : 'New chore'}</h3>
    <div class="row"><input id="cEmoji" value="${esc(c.emoji)}" style="width:64px;text-align:center;font-size:22px"><input id="cName" value="${esc(c.name)}" placeholder="Chore name"></div>
    <label class="f">Days</label><div class="chips" id="cDays">${DAYS.map((d, i) => `<button class="chip ${c.days.includes(i) ? 'on' : ''}" data-act="cDay" data-i="${i}">${d}</button>`).join('')}</div>
-   <div class="row"><div class="grow"><label class="f">Minutes</label><input id="cMins" type="number" value="${c.mins}"></div><div class="grow"><label class="f">Reminder time (optional)</label><input id="cTime" type="time" value="${c.time}"></div></div>
+   <div class="row"><div class="grow"><label class="f">Minutes</label><input id="cMins" type="number" value="${c.mins}"></div><div class="grow"><label class="f">Start time (empty: app picks)</label><input id="cTime" type="time" value="${c.time}"></div></div>
    <button class="btn wide" style="margin-top:14px" data-act="saveChore" data-id="${c.id}">Save</button>
    ${id ? `<button class="btn danger wide" data-act="delChore" data-id="${id}">Delete chore</button>` : ''}`);
 }
@@ -738,13 +786,16 @@ function settingsView() {
   <div class="card list"><div class="item" data-act="prefs2"><div class="emoji">🍛</div><div class="grow">My food<div class="small muted">Main foods, proteins, fridge, oven, people</div></div>›</div></div>
   <div class="card"><h2>Cooking days</h2><label class="f">Cook extra on these evenings for the next days' lunch box and supper</label><div class="chips">${dayChips('prepDays', s.prepDays, true)}</div>
    <label class="f">Start cooking at</label><input id="sPrepTime" type="time" value="${s.prepTime}"></div>
+  <div class="card"><h2>Meal times</h2><div class="small muted">Start times are worked out backwards from these.</div>
+   <div class="row"><div class="grow"><label class="f">Breakfast, work days</label><input id="sEB" type="time" value="${s.eatB}"></div><div class="grow"><label class="f">Breakfast, weekend</label><input id="sEBW" type="time" value="${s.eatBW}"></div></div>
+   <div class="row"><div class="grow"><label class="f">Lunch, weekend</label><input id="sELW" type="time" value="${s.eatLW}"></div><div class="grow"><label class="f">Weekend baking</label><input id="sBake" type="time" value="${s.bakeTime}"></div></div></div>
   <div class="card"><h2>Shopping</h2><label class="f">Big shop day</label><div class="chips">${dayChips('shopDay', s.shopDay, false)}</div>
    <label class="f">Shop reminder at</label><input id="sShopTime" type="time" value="${s.shopTime}">
    <label class="f">Remind me to look at next week's plan on</label><div class="chips">${dayChips('planDay', s.planDay, false)}</div><input id="sPlanTime" type="time" value="${s.planTime}" style="margin-top:6px"></div>
   <div class="card"><h2>Reminders on your phone</h2>
    <label class="f"><input type="checkbox" id="sRem" ${s.reminders ? 'checked' : ''} style="width:auto"> Send me reminders</label>
    <div class="row"><div class="grow"><label class="f">Start cooking supper</label><input id="sCook" type="time" value="${s.cookTime}"></div><div class="grow"><label class="f">Pack lunch box</label><input id="sPack" type="time" value="${s.packTime}"></div></div>
-   <div class="row"><div class="grow"><label class="f">Night-before jobs</label><input id="sNight" type="time" value="${s.nightTime}"></div><div class="grow"><label class="f">Today's chores</label><input id="sChore" type="time" value="${s.choreTime}"></div></div>
+   <div class="row"><div class="grow"><label class="f">Night-before jobs</label><input id="sNight" type="time" value="${s.nightTime}"></div><div class="grow"><label class="f">Weekend chores from</label><input id="sChore" type="time" value="${s.choreStart}"></div></div>
    ${!notifOk ? `<button class="btn orange wide" style="margin-top:10px" data-act="askNotif">Allow notifications</button>` : ''}
    ${!exactOk ? `<div class="small muted" style="margin-top:10px">Reminders may come a few minutes late.</div><button class="btn alt wide" style="margin-top:6px" data-act="askExact">Make reminders arrive on time</button>` : ''}</div>
   <div class="card list"><div class="item" data-act="prices"><div class="emoji">🏷️</div><div class="grow">Prices<div class="small muted">Edit what things cost and where you buy them</div></div>›</div>
@@ -758,7 +809,7 @@ function readSettings() {
   if (!v('sName')) return;
   s.name = v('sName').value.trim() || 'Edward'; s.foodBudget = +v('sBudget').value || 0; s.outCost = +v('sOut').value || 0;
   s.prepTime = v('sPrepTime').value || '09:00'; s.shopTime = v('sShopTime').value || '08:00'; s.planTime = v('sPlanTime').value || '19:00';
-  s.reminders = v('sRem').checked; s.cookTime = v('sCook').value || '17:45'; s.packTime = v('sPack').value || '20:30'; s.nightTime = v('sNight').value || '20:00'; s.choreTime = v('sChore').value || '18:30';
+  s.reminders = v('sRem').checked; s.cookTime = v('sCook').value || '17:45'; s.packTime = v('sPack').value || '20:30'; s.nightTime = v('sNight').value || '20:00'; s.choreStart = v('sChore').value || '09:00'; s.eatB = v('sEB').value || '06:45'; s.eatBW = v('sEBW').value || '08:30'; s.eatLW = v('sELW').value || '12:30'; s.bakeTime = v('sBake').value || '14:00';
 }
 
 // ---------------------------------------------------------------- reminders
@@ -780,15 +831,15 @@ function syncReminders() {
       if (nights.size) add(at(d, s.nightTime), '🌙 Quick job for tomorrow', [...nights].join(' '), 'today');
       // supper
       const sup = getMeal(d, 'supper'); const sr = R(sup);
-      if (sr && !fromPrep(d, 'supper') && !(S.cooked[dk] || {}).supper) add(at(d, s.cookTime), '🍳 Tonight: ' + sr.name, 'Start with: ' + (sr.first || sr.steps[0].t), 'cook:' + dk + ':supper');
+      const sc = covered(d, 'supper'); if (sc && key(sc) === dk) { /* the cooking day reminder covers it */ }
+      else if (sr && !fromPrep(d, 'supper') && !(S.cooked[dk] || {}).supper) add(at(d, s.cookTime), '🍳 Tonight: ' + sr.name, 'Start with: ' + (sr.first || sr.steps[0].t), 'cook:' + dk + ':supper');
       else if (sr && fromPrep(d, 'supper')) add(at(d, s.cookTime), '🍽️ Supper is ready: ' + sr.name, 'You already cooked it. Heat it until steaming hot.', 'today');
       // lunch box for tomorrow
       const lb = getMeal(nx, 'lunch'); const lr = R(lb);
-      if (lr && nx.getDay() >= 1 && nx.getDay() <= 5) add(at(d, s.packTime), '🍱 Lunch box for tomorrow', fromPrep(nx, 'lunch') ? 'Pack ' + lr.name + ' from the fridge now.' : s.fridge ? lr.name + ' takes ' + lr.mins + ' min. Cook it tonight and put it in the fridge.' : 'Make ' + lr.name + ' in the morning (' + lr.mins + ' min)' + (lr.dry ? '.' : ' and pack it hot in a food flask.'), 'today');
+      if (lr && nx.getDay() >= 1 && nx.getDay() <= 5) add(at(d, s.packTime), '🍱 Lunch box for tomorrow', lunchWhen(nx) === 'packed' ? 'Pack ' + lr.name + ' from the fridge now.' : lunchWhen(nx) === 'night' ? lr.name + ' takes ' + lr.mins + ' min. Cook it tonight and put it in the fridge.' : 'Make ' + lr.name + ' in the morning (' + lr.mins + ' min)' + (lr.dry ? '.' : ' and pack it hot in a food flask.'), 'today');
     }
-    for (let i = 0; i < 14; i++) { const d = addDays(t, i); const c = choresOn(d).filter(x => !x.time && !choreDoneOn(x, d)); if (c.length) add(at(d, s.choreTime), '🧹 ' + c.length + (c.length === 1 ? ' chore' : ' chores') + ' today, about ' + c.reduce((a, x) => a + x.mins, 0) + ' min', c.map(x => x.name).join(', '), 'chores'); }
-    // chores
-    for (const c of S.chores) if (c.time) for (let i = 0; i < 14; i++) { const d = addDays(t, i); if (c.days.includes(d.getDay()) && !(S.choreDone[key(d)] || {})[c.id]) add(at(d, c.time), c.emoji + ' ' + c.name, 'About ' + c.mins + ' min. Just start for 5 minutes.', 'chores'); }
+    // chores, at their start times
+    for (let i = 0; i < 10; i++) { const d = addDays(t, i); for (const o of dayPlan(d)) if (o.type === 'chore' && !choreDoneOn(o.c, d)) add(at(d, clock(o.a)), o.c.emoji + ' ' + o.c.name, 'About ' + o.c.mins + ' min. Just start for 5 minutes.', 'chores'); }
   }
   out.sort((a, b) => a.at - b.at);
   call('schedule', JSON.stringify(out.slice(0, 120)));
@@ -815,10 +866,10 @@ window.onBack = function () {
   return false;
 };
 window.onBackupLoaded = function (text) {
-  try { const d = JSON.parse(text); if (!d.settings || !d.recipes) throw 0; S = d; const f = fresh(); if ((S.v || 1) < 2) upgrade(f); load_fix(); if (S.settings.fridge === null) { save(); render(); setupView(); return; } save(); closeOverlay(); render(); toast('Backup restored.'); }
+  try { const d = JSON.parse(text); if (!d.settings || !d.recipes) throw 0; S = d; const f = fresh(); if ((S.v || 1) < 2) upgrade(f); if (S.v < 3) upgrade3(); load_fix(); if (S.settings.fridge === null) { save(); render(); setupView(); return; } save(); closeOverlay(); render(); toast('Backup restored.'); }
   catch (e) { toast('That file is not a Home Planner backup.'); }
 };
-function load_fix() { const f = fresh(); for (const k of Object.keys(f)) if (S[k] === undefined) S[k] = f[k]; }
+function load_fix() { const f = fresh(); for (const k of Object.keys(f)) if (S[k] === undefined) S[k] = f[k]; for (const k of Object.keys(f.settings)) if (S.settings[k] === undefined) S.settings[k] = f.settings[k]; }
 
 // ---------------------------------------------------------------- events
 document.addEventListener('input', e => { if (e.target.id === 'rq') { ui.recipeQ = e.target.value; const pos = e.target.selectionStart; render(); const n = $('#rq'); n.focus(); n.setSelectionRange(pos, pos); } });
@@ -841,6 +892,9 @@ const ACTIONS = {
   closeSettings: () => { readSettings(); save(); closeOverlay(); render(); },
   closeOverlay: () => { closeOverlay(); render(); },
   closeSheet: () => closeSheet(),
+  day: d => { const x = $('.days').scrollLeft; ui.day = d.k === key(today()) ? '' : d.k; render(); $('.days').scrollLeft = x; },
+  dayMeals: d => { ui.weekOff = Math.round(dayDiff(weekStart(today()), weekStart(parse(d.k))) / 7); ui.mealView = 'week'; setTab('meals'); const c = $(`[data-day="${d.k}"]`); if (c) c.scrollIntoView(); },
+  cookOnly: d => { const r = R(d.id); startCook(r.emoji + ' ' + r.name, r.steps, { tiny: r.first, recipe: r, onFinish: () => toast('Lunch box ready. Tick it when you eat it.') }); },
   mealView: d => { ui.mealView = d.v; render(); },
   choreView: d => { ui.choreView = d.v; render(); },
   week: d => { ui.weekOff += +d.n; render(); },

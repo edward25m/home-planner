@@ -104,6 +104,14 @@ label.f{display:block;margin:10px 0 4px;font-size:13px;color:var(--muted);font-w
 .yn .on{background:var(--ok);color:#fff}.yn .no{background:var(--orange-soft);color:var(--text);font-weight:600}
 @media (prefers-color-scheme: dark){ .yn .on{color:#0e1424} }
 .slot .iconbtn{background:var(--blue-soft);color:var(--blue);box-shadow:none;flex:none}
+.days{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 8px;scrollbar-width:none}.days::-webkit-scrollbar{display:none}
+.days button{flex:none;min-width:58px;padding:8px 10px;border-radius:14px;background:var(--card);box-shadow:var(--shadow);display:flex;flex-direction:column;align-items:center;gap:2px}
+.days small{color:var(--muted)}.days b{font-size:18px}.days .on{background:var(--blue);color:#fff}.days .on small{color:inherit}
+@media (prefers-color-scheme: dark){ .days .on{color:#0e1424} }
+.tl{display:flex;align-items:center;gap:10px;padding:10px 4px;border-top:1px solid var(--line)}.tl:first-child{border-top:0}
+.tm{width:46px;flex:none;font-weight:700;font-variant-numeric:tabular-nums;color:var(--blue)}
+.tic{width:44px;height:44px;border-radius:10px;background:var(--blue-soft);display:grid;place-items:center;font-size:22px;flex:none}
+.tl .pic{width:44px;height:44px}.tl.done .nm{text-decoration:line-through}.tl.done{opacity:.6}.tl.now{background:var(--orange-soft);border-radius:12px}
 </style>
 </head>
 <body>
