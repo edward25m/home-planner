@@ -50,7 +50,7 @@ function fresh() {
     v: 3,
     settings: {
       name: 'Edward', foodBudget: 150000, outCost: 3000,
-      people: 1, fridge: null, oven: true, bases: ['rice', 'pasta', 'potato'], prots: ['chicken', 'meat', 'beans'], eatB: '06:45', eatBW: '08:30', eatLW: '12:30', bakeTime: '14:00', choreStart: '09:00',
+      people: 1, fridge: null, oven: true, bases: ['rice', 'pasta', 'potato'], prots: ['chicken', 'meat', 'beans'], leave: '06:30', eatBW: '08:30', eatLW: '12:30', bakeTime: '14:00', choreStart: '09:00',
       prepDays: [0, 2, 4], prepTime: '17:30', shopDay: 6, shopTime: '09:00', planDay: 5, planTime: '19:00',
       cookTime: '17:45', packTime: '20:30', nightTime: '20:00', reminders: true
     },
@@ -280,10 +280,11 @@ function dayPlan(d) {
   const s = S.settings, out = [], dk = key(d), nx = addDays(d, 1), work = isWork(d); const id = x => getMeal(d, x), r = x => R(getMeal(d, x));
   const put = (a, mins, o) => { mins = Math.ceil(mins / 5) * 5; out.push({ a, b: a + mins, ...o }); return a + mins; };
   const meal = (slot, a, mins, note) => put(a, mins, { type: 'meal', slot, id: id(slot), note });
-  const bf = r('breakfast'); const up = n => Math.ceil(n / 5) * 5; const bfAt = mm(work ? s.eatB : s.eatBW) - (bf ? up(bf.mins) : 0);
+  const bf = r('breakfast'); const up = n => Math.ceil(n / 5) * 5; const bfAt = (work ? mm(s.leave) - 20 : mm(s.eatBW)) - (bf ? up(bf.mins) : 0);
   if (bf) meal('breakfast', bfAt, bf.mins, 'cook'); else if (id('breakfast') === 'out') meal('breakfast', bfAt, 0, '');
   const lu = r('lunch');
   if (work) {
+    put(mm(s.leave), 0, { type: 'leave', emoji: '🚪', text: 'Leave for work', sub: lu ? 'Take your lunch box' : '' });
     if (lu && lunchWhen(d) === 'morning') put(bfAt - up(lu.mins), lu.mins, { type: 'make', emoji: '🍱', text: 'Make your lunch box: ' + lu.name, rid: lu.id, slot: 'lunch' });
     if (id('lunch') && id('lunch') !== 'skip') meal('lunch', 720, 0, 'at work');
   } else if (lu) { const ready = isReady(d, 'lunch') || fromPrep(d, 'lunch'); const n = ready ? 10 : up(lu.mins); meal('lunch', mm(s.eatLW) - n, n + 30, ready ? 'heat' : 'cook'); }
@@ -331,6 +332,7 @@ function vTimeline(d) {
     } else if (o.type === 'cook') { done = !!S.prepDone[dk]; sub = range + (done ? ' · done' : ''); if (isT && !done) btn = `<button class="btn sm" data-act="prep" data-k="${dk}">Start</button>`; }
     else if (o.type === 'shop') { const off = dayDiff(today(), d); const sl = off <= 7 ? shopList(off <= 1 ? 0 : 1) : null; sub = sl ? sl.buying.length + ' things, about ' + K(sl.total) : range; open = 'data-tab="shop"'; }
     else if (o.type === 'make') { sub = range; if (isT && o.slot) btn = `<button class="btn sm" data-act="cookOnly" data-id="${o.rid}">Start</button>`; }
+    else if (o.type === 'leave') sub = o.sub;
     else if (o.type === 'pack') sub = 'From the fridge';
     else sub = 'For tomorrow';
     return `<div class="tl ${done ? 'done' : ''} ${isT && !done && o.b > o.a && now >= o.a && now < o.b ? 'now' : ''}"><div class="tm">${clock(o.a)}</div>${icon}<div class="grow" ${open}><div class="nm">${esc(name)}</div><div class="small muted">${esc(sub)}</div></div>${btn}</div>`;
@@ -786,8 +788,8 @@ function settingsView() {
   <div class="card list"><div class="item" data-act="prefs2"><div class="emoji">🍛</div><div class="grow">My food<div class="small muted">Main foods, proteins, fridge, oven, people</div></div>›</div></div>
   <div class="card"><h2>Cooking days</h2><label class="f">Cook extra on these evenings for the next days' lunch box and supper</label><div class="chips">${dayChips('prepDays', s.prepDays, true)}</div>
    <label class="f">Start cooking at</label><input id="sPrepTime" type="time" value="${s.prepTime}"></div>
-  <div class="card"><h2>Meal times</h2><div class="small muted">Start times are worked out backwards from these.</div>
-   <div class="row"><div class="grow"><label class="f">Breakfast, work days</label><input id="sEB" type="time" value="${s.eatB}"></div><div class="grow"><label class="f">Breakfast, weekend</label><input id="sEBW" type="time" value="${s.eatBW}"></div></div>
+  <div class="card"><h2>Meal times</h2><div class="small muted">Start times are worked out backwards from these. On work days, breakfast is ready 20 minutes before you leave.</div>
+   <div class="row"><div class="grow"><label class="f">Leave for work</label><input id="sEB" type="time" value="${s.leave}"></div><div class="grow"><label class="f">Breakfast, weekend</label><input id="sEBW" type="time" value="${s.eatBW}"></div></div>
    <div class="row"><div class="grow"><label class="f">Lunch, weekend</label><input id="sELW" type="time" value="${s.eatLW}"></div><div class="grow"><label class="f">Weekend baking</label><input id="sBake" type="time" value="${s.bakeTime}"></div></div></div>
   <div class="card"><h2>Shopping</h2><label class="f">Big shop day</label><div class="chips">${dayChips('shopDay', s.shopDay, false)}</div>
    <label class="f">Shop reminder at</label><input id="sShopTime" type="time" value="${s.shopTime}">
@@ -809,7 +811,7 @@ function readSettings() {
   if (!v('sName')) return;
   s.name = v('sName').value.trim() || 'Edward'; s.foodBudget = +v('sBudget').value || 0; s.outCost = +v('sOut').value || 0;
   s.prepTime = v('sPrepTime').value || '09:00'; s.shopTime = v('sShopTime').value || '08:00'; s.planTime = v('sPlanTime').value || '19:00';
-  s.reminders = v('sRem').checked; s.cookTime = v('sCook').value || '17:45'; s.packTime = v('sPack').value || '20:30'; s.nightTime = v('sNight').value || '20:00'; s.choreStart = v('sChore').value || '09:00'; s.eatB = v('sEB').value || '06:45'; s.eatBW = v('sEBW').value || '08:30'; s.eatLW = v('sELW').value || '12:30'; s.bakeTime = v('sBake').value || '14:00';
+  s.reminders = v('sRem').checked; s.cookTime = v('sCook').value || '17:45'; s.packTime = v('sPack').value || '20:30'; s.nightTime = v('sNight').value || '20:00'; s.choreStart = v('sChore').value || '09:00'; s.leave = v('sEB').value || '06:30'; s.eatBW = v('sEBW').value || '08:30'; s.eatLW = v('sELW').value || '12:30'; s.bakeTime = v('sBake').value || '14:00';
 }
 
 // ---------------------------------------------------------------- reminders
