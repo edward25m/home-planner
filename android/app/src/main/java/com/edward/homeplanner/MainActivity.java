@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
         });
         web.addJavascriptInterface(new Bridge(), "Android");
         setContentView(web);
-        pendingRoute = getIntent().getStringExtra("route");
+        pendingRoute = routeOf(getIntent());
         web.loadUrl("file:///android_asset/index.html");
 
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -72,9 +72,18 @@ public class MainActivity extends Activity {
 
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
-        String r = i.getStringExtra("route");
+        String r = routeOf(i);
         if (r == null) return;
         if (pageReady) route(r); else pendingRoute = r;
+    }
+
+    /** A tapped reminder, or a video link shared from another app. */
+    private static String routeOf(Intent i) {
+        if (Intent.ACTION_SEND.equals(i.getAction())) {
+            String t = i.getStringExtra(Intent.EXTRA_TEXT);
+            return t == null ? null : "video:" + t;
+        }
+        return i.getStringExtra("route");
     }
 
     private void route(String r) {
@@ -141,6 +150,13 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void cancelTimer() { Reminders.cancelTimer(MainActivity.this); }
 
         @JavascriptInterface public void openUrl(String u) { runOnUiThread(() -> MainActivity.this.openUrl(u)); }
+
+        @JavascriptInterface public void fetchVideo(String url, String tag) {
+            new Thread(() -> {
+                String json = VideoInfo.load(url, tag);
+                runOnUiThread(() -> web.evaluateJavascript("window.onVideo(" + JSONObject.quote(json) + ")", null));
+            }).start();
+        }
 
         @JavascriptInterface public void share(String text) {
             runOnUiThread(() -> {

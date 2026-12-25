@@ -12,7 +12,7 @@ const K = n => 'K' + Math.round(n || 0).toLocaleString('en-US');
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const SLOTS = ['breakfast', 'lunch', 'supper'];
+const SLOTS = ['breakfast', 'lunch', 'snack', 'supper'];
 const pad = n => String(n).padStart(2, '0');
 const key = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const parse = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -42,20 +42,22 @@ let S;
 function fresh() {
   const recipes = DEFAULT_RECIPES.map(r => ({
     id: r.id, name: r.name, emoji: r.emoji, meals: r.meals.slice(), mins: r.mins, prep: r.prep, keeps: r.keeps,
-    first: r.first || '', night: r.night || '', video: '',
+    first: r.first || '', night: r.night || '', video: VIDEOS[r.id] ? 'https://www.youtube.com/watch?v=' + VIDEOS[r.id][0] : '',
+    vt: VIDEOS[r.id] ? VIDEOS[r.id][1] : '', sum: VIDEOS[r.id] ? VIDEOS[r.id][2] : '', weekend: !!r.weekend, bake: !!r.bake, oven: !!r.oven, dry: !!r.dry,
     ing: r.ing.map(([k, q]) => ({ k, q })), steps: r.steps.map(s => (s.ns ? { t: s.t, mins: s.mins || 0, ns: true } : { t: s.t, mins: s.mins || 0 }))
   }));
   return {
-    v: 1,
+    v: 2,
     settings: {
       name: 'Edward', foodBudget: 150000, outCost: 3000,
-      prepDays: [0, 3], prepTime: '09:00', shopDay: 6, shopTime: '08:00', planDay: 5, planTime: '19:00',
+      people: 1, fridge: null, oven: true, bases: ['rice', 'pasta', 'potato'], prots: ['chicken', 'meat', 'beans'], choreTime: '18:30',
+      prepDays: [0, 2, 4], prepTime: '17:30', shopDay: 6, shopTime: '08:00', planDay: 5, planTime: '19:00',
       cookTime: '17:45', packTime: '20:30', nightTime: '20:00', reminders: true
     },
     prices: JSON.parse(JSON.stringify(DEFAULT_PRICES)),
     recipes,
     plan: {}, cooked: {}, prepDone: {},
-    shop: {},
+    kitchen: {}, bought: {}, manual: {}, extras: [], used: {}, cleared: {},
     spends: [],
     chores: JSON.parse(JSON.stringify(DEFAULT_CHORES)),
     choreDone: {}
@@ -65,10 +67,22 @@ function load() {
   let raw = A ? call('loadState') : localStorage.getItem(STORE);
   try { S = raw ? JSON.parse(raw) : null; } catch (e) { S = null; }
   if (!S || !S.settings) S = fresh();
-  // fill in anything a newer version added
   const f = fresh();
+  if ((S.v || 1) < 2) upgrade(f);
   for (const k of Object.keys(f)) if (S[k] === undefined) S[k] = f[k];
   for (const k of Object.keys(f.settings)) if (S.settings[k] === undefined) S.settings[k] = f.settings[k];
+}
+// Version 1 was mostly empty. Keep what was typed in, add the new recipes, and let the planner start clean.
+function upgrade(f) {
+  for (const r of f.recipes) { const old = S.recipes.find(x => x.id === r.id); if (!old) S.recipes.push(r); else for (const k of ['vt', 'sum', 'weekend', 'bake', 'oven', 'dry']) if (old[k] === undefined) old[k] = r[k]; if (old && !old.video) old.video = r.video; }
+  S.recipes.forEach(r => { if (r.sum === undefined) { r.sum = ''; r.vt = ''; } });
+  for (const k in f.prices) if (!S.prices[k]) S.prices[k] = f.prices[k];
+  for (const c of f.chores) if (!S.chores.find(x => x.id === c.id)) S.chores.push(c);
+  const t = key(today()); for (const k in S.plan) if (k >= t) delete S.plan[k];
+  S.settings.prepDays = f.settings.prepDays; S.settings.prepTime = f.settings.prepTime;
+  S.v = 2; S.kitchen = {}; for (const k of Object.keys(f)) if (S[k] === undefined) S[k] = f[k];
+  for (const k of Object.keys(f.settings)) if (S.settings[k] === undefined) S.settings[k] = f.settings[k];
+  autoChores();
 }
 let saveTimer;
 function save() {
@@ -85,28 +99,37 @@ const R = id => S.recipes.find(r => r.id === id);
 const P = k => S.prices[k] || { name: k, unit: 'pc', pack: 1, packName: 'each', price: 0, shop: 'small', staple: false };
 function portionCost(r) { return r.ing.reduce((s, i) => { const p = P(i.k); return s + (p.pack ? i.q / p.pack * p.price : 0); }, 0); }
 function videoUrl(r) { return r.video || ('https://www.youtube.com/results?search_query=' + encodeURIComponent('how to cook ' + r.name.replace(/\(.*?\)/g, '') + ' Malawi')); }
-function mealCost(id) { if (id === 'out') return S.settings.outCost; const r = R(id); return r ? portionCost(r) : 0; }
+function mealCost(id) { if (id === 'out') return S.settings.outCost; const r = R(id); return r ? portionCost(r) * S.settings.people : 0; }
 function getMeal(d, slot) { const p = S.plan[key(d)]; return p ? p[slot] : undefined; }
-function setMeal(d, slot, id) { const k = key(d); S.plan[k] = S.plan[k] || {}; if (id) S.plan[k][slot] = id; else delete S.plan[k][slot]; save(); }
+// opts.fresh: cooked on the day, not from a cooking day. opts.mine: picked by hand, so "New plan" keeps it.
+function setMeal(d, slot, id, opts = {}) {
+  const k = key(d); const p = S.plan[k] = S.plan[k] || {}; p.f = p.f || {}; p.m = p.m || {};
+  p[slot] = id || 'skip'; p.f[slot] = !!opts.fresh; p.m[slot] = !!opts.mine; save();
+}
 function mealName(id) { if (id === 'out') return '🍽️ Buy food / eat out'; if (id === 'skip') return '➖ Skip'; const r = R(id); return r ? r.emoji + ' ' + r.name : '—'; }
 
 // ---------------------------------------------------------------- meal prep windows
 function isPrepDay(d) { return S.settings.prepDays.includes(d.getDay()); }
 function windowStart(d) { if (!S.settings.prepDays.length) return null; for (let i = 0; i < 7; i++) { const x = addDays(d, -i); if (isPrepDay(x)) return x; } return null; }
 function windowEnd(start) { for (let i = 1; i <= 7; i++) { const x = addDays(start, i); if (isPrepDay(x)) return addDays(x, -1); } return addDays(start, 6); }
-// Is this meal cooked ahead on a prep day?
+// Which cooking day is this meal cooked on? Cooking happens in the evening, so a session feeds
+// that day's supper up to lunch on the next cooking day.
+function sessionDay(d, slot) { return windowStart(isPrepDay(d) && slot !== 'supper' ? addDays(d, -1) : d); }
 function covered(d, slot) {
-  const id = getMeal(d, slot); const r = R(id); if (!r || !r.prep) return null;
-  const ws = windowStart(d); if (!ws) return null;
-  if (dayDiff(ws, d) >= r.keeps) return null;
+  const id = getMeal(d, slot); const r = R(id); if (!r) return null;
+  if (r.bake) { let x = d, n = 0; while (n < r.keeps - 1 && getMeal(addDays(x, -1), slot) === id) { x = addDays(x, -1); n++; } return n ? x : null; }
+  if (!r.prep || !S.settings.fridge || (slot !== 'lunch' && slot !== 'supper')) return null;
+  if (S.plan[key(d)].f && S.plan[key(d)].f[slot]) return null;
+  const ws = sessionDay(d, slot); if (!ws || dayDiff(ws, d) >= Math.min(3, r.keeps)) return null;
+  if (ws < today() && !S.prepDone[key(ws)]) return null; // that cooking day was missed: cook it fresh
   return ws;
 }
-// Covered AND the prep is done or still coming up (not skipped).
-function fromPrep(d, slot) { const c = covered(d, slot); if (!c) return false; return !!S.prepDone[key(c)] || dayDiff(today(), c) >= 0; }
+function isReady(d, slot) { const c = covered(d, slot); if (!c) return false; return R(getMeal(d, slot)).bake ? !!(S.cooked[key(c)] || {})[slot] : !!S.prepDone[key(c)]; }
+function fromPrep(d, slot) { const c = covered(d, slot); return !!c && (isReady(d, slot) || dayDiff(today(), c) >= 0); }
 function prepSession(start) {
-  const end = windowEnd(start); const items = {};
+  const end = addDays(windowEnd(start), 1); const items = {};
   for (let d = start; d <= end; d = addDays(d, 1)) for (const slot of SLOTS) {
-    if (covered(d, slot) && key(covered(d, slot)) === key(start)) { const id = getMeal(d, slot); items[id] = (items[id] || 0) + 1; }
+    const r0 = R(getMeal(d, slot)); if (r0 && !r0.bake && covered(d, slot) && key(covered(d, slot)) === key(start)) { const id = getMeal(d, slot); items[id] = (items[id] || 0) + 1; }
   }
   const list = Object.entries(items).map(([id, n]) => ({ r: R(id), n })).sort((a, b) => b.r.mins - a.r.mins);
   const longest = list.length ? list[0].r.mins : 0;
@@ -116,48 +139,140 @@ function prepSession(start) {
 function prepSteps(sess) {
   const steps = [];
   const need = {};
-  sess.list.forEach(({ r, n }) => r.ing.forEach(i => { need[i.k] = (need[i.k] || 0) + i.q * n; }));
+  sess.list.forEach(({ r, n }) => r.ing.forEach(i => { need[i.k] = (need[i.k] || 0) + i.q * n * S.settings.people; }));
   steps.push({ t: 'Get everything out on the counter:\n' + Object.entries(need).map(([k, q]) => '• ' + P(k).name + ' – ' + fmtQty(q, P(k).unit)).join('\n'), small: true });
   sess.list.forEach(({ r, n }, idx) => {
     if (idx > 0) steps.push({ t: 'While that cooks, start the next dish: ' + r.emoji + ' ' + r.name + ' (' + n + ' portions).' });
     else steps.push({ t: 'Start the longest dish first: ' + r.emoji + ' ' + r.name + ' (' + n + ' portions).' });
     r.steps.forEach(s => { if (!s.ns) steps.push({ t: s.t, mins: s.mins, tag: r.name }); });
   });
-  steps.push({ t: 'Let the food cool, then pack ' + sess.portions + ' portions into containers and put them in the fridge. Nsima is best made fresh each day.' });
+  steps.push({ t: 'Eat tonight\'s portion. Split the rest into shallow containers so it cools fast, and put it in the fridge within 1 hour.\n\nWhen you eat it later, heat it until it is steaming hot all through.' });
   return steps;
 }
 
 // ---------------------------------------------------------------- shopping
-// On or after a Friday/Saturday shop day, the list is for the coming week.
-function shopBase(d) { const sd = S.settings.shopDay; return (sd >= 5 && d.getDay() >= sd) ? addDays(weekStart(d), 7) : weekStart(d); }
-function shopWeek(off) { return addDays(shopBase(today()), 7 * off); }
-function shopState(ws) { const k = key(ws); S.shop[k] = S.shop[k] || { checked: {}, need: {}, have: {}, extras: [] }; return S.shop[k]; }
-function shopList(ws) {
+// List 0 runs up to the next shopping day (or past it, when that is today or tomorrow). List 1 is the week after.
+function shopRange(off) {
+  const t = today(); const n = (S.settings.shopDay - t.getDay() + 7) % 7;
+  const end0 = addDays(t, n <= 1 ? n + 6 : n - 1);
+  return off ? { start: addDays(end0, 7 * (off - 1) + 1), end: addDays(end0, 7 * off) } : { start: t, end: end0 };
+}
+function needFor(start, end) {
   const need = {};
-  for (let i = 0; i < 7; i++) { const d = addDays(ws, i); for (const slot of SLOTS) { const r = R(getMeal(d, slot)); if (r) r.ing.forEach(x => { need[x.k] = (need[x.k] || 0) + x.q; }); } }
-  const st = shopState(ws);
-  const items = Object.entries(need).map(([k, q]) => {
-    const p = P(k); const packs = Math.max(1, Math.ceil(q / p.pack - 1e-6));
-    return { k, q, p, packs, cost: packs * p.price, staple: !!p.staple };
+  for (let d = start; d <= end; d = addDays(d, 1)) for (const slot of SLOTS) {
+    const r = R(getMeal(d, slot)); if (!r || (S.cooked[key(d)] || {})[slot]) continue;
+    if (key(d) === key(today()) && new Date().getHours() >= { breakfast: 11, lunch: 14, snack: 18, supper: 21 }[slot]) continue; // that meal has passed
+    if (!r.bake && isReady(d, slot)) continue;
+    r.ing.forEach(x => { need[x.k] = (need[x.k] || 0) + x.q * S.settings.people; });
+  }
+  return need;
+}
+function shopList(off = 0) {
+  const { start, end } = shopRange(off); const need = needFor(start, end); const left = { ...S.kitchen };
+  if (off) { const before = needFor(today(), addDays(start, -1)); for (const k in before) left[k] = Math.max(0, (left[k] || 0) - before[k]); }
+  else for (const k in S.manual) need[k] = Math.max(need[k] || 0, S.manual[k]);
+  const keys = new Set(Object.keys(need)); if (!off) Object.keys(S.bought).forEach(k => keys.add(k));
+  const items = [...keys].map(k => {
+    const p = P(k), q = need[k] || 0, have = left[k] || 0, short = q - have > 1e-6, bought = off ? 0 : (S.bought[k] || 0);
+    const packs = bought || (short ? Math.max(1, Math.ceil((q - have) / p.pack - 1e-6)) : 0);
+    return { k, q, p, have, short, bought, packs, cost: packs * p.price };
   }).sort((a, b) => a.p.name.localeCompare(b.p.name));
-  const buying = items.filter(i => i.staple ? st.need[i.k] : !st.have[i.k]);
-  const extrasCost = st.extras.reduce((s, e) => s + (+e.price || 0), 0);
-  const total = buying.reduce((s, i) => s + i.cost, 0) + extrasCost;
-  const ticked = buying.filter(i => st.checked[i.k]).reduce((s, i) => s + i.cost, 0) + st.extras.filter(e => e.done).reduce((s, e) => s + (+e.price || 0), 0);
-  return { items, buying, total, ticked, st };
+  const buying = items.filter(i => i.short || i.bought); const extras = off ? [] : S.extras;
+  const xc = extras.reduce((s, e) => s + (+e.price || 0), 0);
+  const total = buying.reduce((s, i) => s + i.cost, 0) + xc;
+  const ticked = buying.filter(i => i.bought).reduce((s, i) => s + i.cost, 0) + extras.filter(e => e.done).reduce((s, e) => s + (+e.price || 0), 0);
+  return { items, buying, extras, total, ticked, start, end };
+}
+// ---------------------------------------------------------------- what's in my kitchen
+function hasIt(k, q) { const h = S.kitchen[k] || 0; return h > 1e-6 && h >= (q || 0) - 1e-6; }
+function setHave(k, yes, q) {
+  if (yes) { const n = needFor(today(), shopRange(0).end)[k] || 0; S.kitchen[k] = Math.max(S.kitchen[k] || 0, n, q || 0, P(k).pack); delete S.manual[k]; }
+  else { S.kitchen[k] = 0; if (q) S.manual[k] = Math.max(S.manual[k] || 0, q); }
+}
+function useUp(ing, n) { ing.forEach(i => { S.kitchen[i.k] = Math.max(0, (S.kitchen[i.k] || 0) - i.q * n * S.settings.people); }); }
+
+// ---------------------------------------------------------------- the planner
+function baseOf(r) { const h = k => r.ing.some(i => i.k === k); return h('ufa') ? 'nsima' : h('rice') ? 'rice' : (h('spaghetti') || h('macaroni') || h('noodles')) ? 'pasta' : (h('potatoes') || h('sweetpot')) ? 'potato' : ''; }
+function protsOf(r) { const h = k => r.ing.some(i => i.k === k); const o = []; if (h('chicken') || h('eggs')) o.push('chicken'); if (h('beef') || h('mince') || h('pork')) o.push('meat'); if (h('usipa')) o.push('fish'); if (h('beans') || h('soya')) o.push('beans'); return o; }
+function allowed(r, slot) {
+  const s = S.settings; if (!r.meals.includes(slot) || (r.oven && !s.oven)) return false;
+  if (protsOf(r).some(p => !s.prots.includes(p))) return false;
+  const b = baseOf(r); return slot === 'breakfast' || slot === 'snack' || !b || s.bases.includes(b);
+}
+// Pick the dish eaten longest ago, avoiding the same base or protein as the dishes just before it.
+function choose(d, slot, test, near = []) {
+  const all = S.recipes.filter(r => allowed(r, slot)); let pool = all.filter(test); if (!pool.length) pool = all; if (!pool.length) return null;
+  const score = r => {
+    let v = Math.random() * 4;
+    for (let i = -14; i <= 14; i++) { const p = S.plan[key(addDays(d, i))]; if (p && SLOTS.some(s => p[s] === r.id)) v += (slot === 'breakfast' || slot === 'snack') ? (Math.abs(i) < 2 ? 20 : 2) : Math.max(3, 22 - Math.abs(i)); }
+    for (const n of near) if (n) { if (n.id === r.id) v += 100; if (baseOf(n) === baseOf(r)) v += 5; if (protsOf(n).some(p => protsOf(r).includes(p))) v += 4; }
+    return v;
+  };
+  return pool.map(r => [score(r), r]).sort((a, b) => a[0] - b[0])[0][1];
+}
+const isWork = d => d.getDay() >= 1 && d.getDay() <= 5;
+const quickFor = (d, slot) => r => !r.bake && (r.dry ? slot === 'lunch' && isWork(d) : r.mins <= (slot === 'lunch' && isWork(d) ? 30 : 40));
+function fillDay(d) {
+  const has = s => getMeal(d, s) !== undefined; const we = !isWork(d);
+  if (!has('breakfast')) { const r = choose(d, 'breakfast', r => we ? r.weekend : !r.weekend && r.mins <= 15, [R(getMeal(addDays(d, -1), 'breakfast'))]); if (r) setMeal(d, 'breakfast', r.id); }
+  if (!has('snack')) {
+    // Bake once at the weekend and snack on it for 3 days
+    const prev = [1, 2].map(i => R(getMeal(addDays(d, -i), 'snack'))); const wd = d.getDay();
+    let r = wd === 6 ? choose(d, 'snack', r => r.bake) : (wd === 0 && prev[0] && prev[0].bake) ? prev[0] : (wd === 1 && prev[0] && prev[0].bake && prev[1] === prev[0]) ? prev[0] : null;
+    r = r || choose(d, 'snack', r => !r.bake, prev); if (r) setMeal(d, 'snack', r.id);
+  }
+  for (const slot of ['lunch', 'supper']) {
+    if (has(slot)) continue;
+    const ws = S.settings.fridge ? sessionDay(d, slot) : null; let pick = null;
+    if (ws && ws >= today() && dayDiff(ws, d) < 3) {
+      // One dish for suppers and another for lunches, at most 2 portions of each
+      const mates = []; for (let x = ws; x <= d; x = addDays(x, 1)) for (const s of ['lunch', 'supper']) { const c = covered(x, s); if (c && key(c) === key(ws)) mates.push({ s, r: R(getMeal(x, s)) }); }
+      const same = mates.filter(m => m.s === slot), other = mates.find(m => m.s !== slot);
+      if (same.length === 1) pick = same[0].r;
+      else if (!same.length) pick = choose(d, slot, r => r.prep && r.mins <= (isWork(ws) ? 60 : 120), [other && other.r, lastMain(ws)]);
+      if (pick && pick.prep) { setMeal(d, slot, pick.id); continue; }
+    }
+    const lunch = R(getMeal(d, 'lunch')); pick = choose(d, slot, quickFor(d, slot), [lunch, lastMain(d)]);
+    if (pick) setMeal(d, slot, pick.id, { fresh: true });
+  }
+}
+function lastMain(d) { return R(getMeal(addDays(d, -1), 'supper')); }
+function fillWeek0(ws) { for (let i = 0; i < 7; i++) { const d = addDays(ws, i); if (d >= today()) fillDay(d); } }
+// Keeps this week and the next two planned, without being asked.
+function ensurePlan() { if (S.settings.fridge === null) return; for (let w = 0; w < 3; w++) { const ws = addDays(weekStart(today()), 7 * w); if (!S.cleared[key(ws)]) fillWeek0(ws); } }
+function wipe(from, to) { for (let d = from; d <= to; d = addDays(d, 1)) { const p = S.plan[key(d)]; if (!p || d < today()) continue; for (const s of SLOTS) if (!(p.m && p.m[s]) && !(S.cooked[key(d)] || {})[s] && !isReady(d, s)) delete p[s]; } }
+function replan() { wipe(today(), addDays(today(), 28)); ensurePlan(); save(); }
+function swapMeal(d, slot) {
+  const cur = R(getMeal(d, slot)); const ws = covered(d, slot); const group = [];
+  if (ws && !isReady(d, slot)) for (let i = 0; i < 5; i++) { const x = addDays(ws, i); if (cur.bake ? getMeal(x, slot) === cur.id : ['lunch', 'supper'].includes(slot) && getMeal(x, slot) === cur.id && covered(x, slot) && key(covered(x, slot)) === key(ws)) group.push(x); }
+  if (!group.length) group.push(d);
+  const batch = ws && !isReady(d, slot) && !cur.bake;
+  const r = choose(d, slot, x => (!cur || x.id !== cur.id) && (batch ? x.prep && x.mins <= (isWork(ws) ? 60 : 120) : cur && cur.bake ? x.bake : slot === 'breakfast' ? (isWork(d) ? !x.weekend && x.mins <= 15 : true) : slot === 'snack' ? !x.bake : quickFor(d, slot)(x)), [cur]);
+  if (!r) return; group.forEach(x => setMeal(x, slot, r.id, { fresh: !batch && slot !== 'snack' })); toast('Changed to ' + r.name + (group.length > 1 ? ' (' + group.length + ' meals)' : ''));
 }
 function weekMealsCost(ws) { let c = 0, n = 0; for (let i = 0; i < 7; i++) { const d = addDays(ws, i); for (const s of SLOTS) { const id = getMeal(d, s); if (id && id !== 'skip') { c += mealCost(id); n++; } } } return { c, n }; }
 
 // ---------------------------------------------------------------- streak
 function cookedOn(d) { const c = S.cooked[key(d)]; return (c && Object.values(c).some(Boolean)) || S.prepDone[key(d)]; }
 function streak() { let n = 0; let d = today(); if (!cookedOn(d)) d = addDays(d, -1); while (cookedOn(d) && n < 999) { n++; d = addDays(d, -1); } return n; }
-function markCooked(d, slot, v = true) { const k = key(d); S.cooked[k] = S.cooked[k] || {}; S.cooked[k][slot] = v; save(); }
+function markCooked(d, slot, v = true) {
+  const k = key(d); const r = R(getMeal(d, slot)); const u = k + slot;
+  if (r && v && !S.used[u] && !(isReady(d, slot) && !r.bake)) { useUp(r.ing, 1); S.used[u] = 1; }
+  if (r && !v && S.used[u]) { r.ing.forEach(i => { S.kitchen[i.k] = (S.kitchen[i.k] || 0) + i.q * S.settings.people; }); delete S.used[u]; }
+ S.cooked[k] = S.cooked[k] || {}; S.cooked[k][slot] = v; save(); }
 
+// ---------------------------------------------------------------- pictures
+function vidId(u) { const m = /(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})/.exec(u || ''); return m ? m[1] : ''; }
+function pic(r, big) {
+  const id = vidId(r.video); const src = r.thumb && r.thumb.startsWith('data:image/') ? r.thumb : id ? `https://i.ytimg.com/vi/${id}/${big ? 'hqdefault' : 'mqdefault'}.jpg` : '';
+  return `<div class="${big ? 'hero-pic' : 'pic'}"><span>${esc(r.emoji)}</span>${src ? `<img src="${src}" alt="" onerror="this.remove()">` : ''}</div>`;
+}
 // ---------------------------------------------------------------- UI state
-const ui = { tab: 'today', mealView: 'week', weekOff: 0, shopOff: 0, recipeQ: '', choreView: 'today' };
+const ui = { tab: 'today', mealView: 'week', weekOff: 0, shopView: 'now', recipeQ: '', choreView: 'today' };
 function setTab(t) { ui.tab = t; render(); window.scrollTo(0, 0); }
 
 function render() {
+  ensurePlan();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
   const titles = { today: 'Today', meals: 'Meals', shop: 'Shopping', chores: 'Chores', money: 'Food money' };
   $('#title').textContent = titles[ui.tab];
@@ -167,9 +282,27 @@ function render() {
 // ---------------------------------------------------------------- TODAY
 function nextUp() {
   const t = today(), now = new Date(); const h = now.getHours() + now.getMinutes() / 60;
-  const order = h < 10 ? SLOTS : h < 14 ? ['lunch', 'supper'] : h < 21 ? ['supper'] : [];
+  const order = h < 10 ? ['breakfast', 'lunch', 'supper'] : h < 14 ? ['lunch', 'supper'] : h < 22 ? ['supper'] : [];
   for (const s of order) { const id = getMeal(t, s); if (R(id) && !(S.cooked[key(t)] || {})[s]) return { d: t, slot: s, id }; }
   return null;
+}
+const choreDoneOn = (c, d) => !!(S.choreDone[key(d)] || {})[c.id];
+// Weekly chores you missed in the last 3 days come back today.
+function choresToday() {
+  const t = today(); const list = choresOn(t);
+  for (const c of S.chores) if (c.days.length < 7 && !list.includes(c)) for (let i = 1; i <= 3; i++) { const d = addDays(t, -i); if (!c.days.includes(d.getDay()) || (c.since && key(d) < c.since)) continue; let done = false; for (let j = 1; j <= i; j++) done = done || choreDoneOn(c, addDays(t, -j)); if (!done) list.push({ ...c, late: DAYS[d.getDay()] }); break; }
+  return list;
+}
+// Spreads weekly chores over the week: long ones at the weekend, little on cooking days.
+function autoChores() {
+  const load = [0, 1, 2, 3, 4, 5, 6].map(i => (S.settings.prepDays.includes(i) ? 35 : 0)); const t = key(today());
+  if (S.settings.fridge === false) S.chores = S.chores.filter(c => c.id !== 'fridge');
+  S.chores.forEach(c => { c.since = t; if (c.mine || c.days.length === 7) c.days.forEach(d => { load[d] += c.mins; }); });
+  S.chores.filter(c => !c.mine && c.days.length < 7).sort((a, b) => b.mins - a.mins).forEach(c => {
+    const n = c.days.length, days = [];
+    while (days.length < n) { const best = [0, 1, 2, 3, 4, 5, 6].filter(d => !days.includes(d)).map(d => [load[d] + (c.mins >= 40 && d >= 1 && d <= 5 ? 80 : 0) + (days.some(x => Math.min((d - x + 7) % 7, (x - d + 7) % 7) < Math.floor(7 / n)) ? 60 : 0), d]).sort((a, b) => a[0] - b[0])[0][1]; days.push(best); load[best] += c.mins; }
+    c.days = days.sort();
+  });
 }
 function choresOn(d) { return S.chores.filter(c => c.days.includes(d.getDay())); }
 function vToday() {
@@ -182,12 +315,12 @@ function vToday() {
   if (isPrepDay(t)) {
     const sess = prepSession(t);
     if (sess.portions && !S.prepDone[key(t)]) {
-      h += `<div class="card hero"><div class="small muted">MEAL PREP DAY</div><div class="big" style="margin:4px 0">Cook ${sess.portions} meals in about ${sess.mins} min</div>
-      <div class="small muted" style="margin-bottom:10px">${sess.list.map(x => esc(x.r.emoji + ' ' + x.r.name + ' ×' + x.n)).join('<br>')}</div>
-      <button class="btn wide" data-act="prep" data-k="${key(t)}">▶ Start meal prep</button>
+      h += `<div class="card hero"><div class="small muted">COOKING DAY</div><div class="big" style="margin:4px 0">Cook ${sess.portions} meals in about ${sess.mins} min</div>
+      <div class="small muted" style="margin-bottom:10px">${sess.list.map(x => `<div class="row" style="margin:6px 0" data-act="recipe" data-id="${x.r.id}">${pic(x.r)}<div>${esc(x.r.name)} ×${x.n}</div></div>`).join('')}</div>
+      <button class="btn wide" data-act="prep" data-k="${key(t)}">▶ Start cooking</button>
       <div class="small muted" style="margin-top:8px">You only have to do step 1. Most people keep going once they start.</div></div>`;
     } else if (S.prepDone[key(t)]) {
-      h += `<div class="card"><span class="pill ok">✓ Meal prep done</span> <span class="muted small">Nice work. Your food is ready for the next days.</span></div>`;
+      h += `<div class="card"><span class="pill ok">✓ Cooking done</span> <span class="muted small">Nice work. Your food is ready for the next days.</span></div>`;
     }
   }
 
@@ -195,10 +328,10 @@ function vToday() {
   const nu = nextUp();
   if (nu) {
     const r = R(nu.id); const cov = covered(nu.d, nu.slot);
-    const ready = cov && S.prepDone[key(cov)];
+    const ready = isReady(nu.d, nu.slot); const r1 = cov && !ready;
     h += `<div class="card ${isPrepDay(t) && !S.prepDone[key(t)] ? '' : 'hero'}"><div class="small muted">NEXT UP · ${slotLabel(nu.slot, t).toUpperCase()}</div>
-      <div class="big" style="margin:4px 0">${esc(r.emoji + ' ' + r.name)}</div>`;
-    if (ready) h += `<div class="small muted" style="margin-bottom:10px">Already cooked on prep day. Just warm it up.</div>
+      ${`<div data-act="recipe" data-id="${r.id}">${pic(r, 1)}</div>`}<div class="big" style="margin:8px 0 4px">${esc(r.name)}</div>`;
+    if (ready) h += `<div class="small muted" style="margin-bottom:10px">Already cooked. Heat it until steaming hot.</div>
       <button class="btn wide" data-act="ate" data-d="${key(t)}" data-s="${nu.slot}">✓ Warmed up and eaten</button>`;
     else h += `<div class="small muted" style="margin-bottom:10px">First tiny step: ${esc(r.first || r.steps[0].t)}</div>
       <button class="btn wide" data-act="cook" data-id="${r.id}" data-d="${key(t)}" data-s="${nu.slot}">▶ Just do step 1</button>`;
@@ -210,13 +343,13 @@ function vToday() {
   let any = false;
   for (const s of SLOTS) {
     const id = getMeal(t, s); const done = (S.cooked[key(t)] || {})[s];
-    any = any || !!id;
-    h += `<div class="slot"><div class="lbl">${slotLabel(s, t)}</div><div class="meal ${id ? '' : 'empty'}">${id ? esc(mealName(id)) : 'Nothing planned'}</div>`;
+    any = any || !!id; const rr = R(id);
+    h += `<div class="slot">${rr ? `<div data-act="recipe" data-id="${rr.id}">${pic(rr)}</div>` : ''}<div class="lbl" style="display:none">${slotLabel(s, t)}</div><div class="meal ${id ? '' : 'empty'}"><div class="small muted">${slotLabel(s, t)}${isReady(t, s) ? ' · ready, just heat it' : ''}</div>${id ? esc(rr ? rr.name : mealName(id)) : 'Nothing planned'}</div>`;
     if (id && id !== 'skip') h += `<button class="check ${done ? 'on' : ''}" data-act="ate" data-d="${key(t)}" data-s="${s}" aria-label="Done">${done ? '✓' : ''}</button>`;
     else if (!id) h += `<button class="btn sm alt" data-act="pick" data-d="${key(t)}" data-s="${s}">Pick</button>`;
     h += `</div>`;
   }
-  if (!any) h += `<div class="tip" style="margin-top:8px">No meals planned yet. Go to <b>Meals</b> and tap <b>Fill my week</b>. It takes 10 seconds.</div>`;
+  if (!any) h += `<div class="tip" style="margin-top:8px">No meals planned yet. You cleared this week. Go to <b>Meals</b> and tap <b>New plan</b>.</div>`;
   h += `</div>`;
 
   // Just 5 minutes
@@ -224,10 +357,10 @@ function vToday() {
     <button class="btn orange wide" data-act="five">⏱ Just 5 minutes</button></div>`;
 
   // Chores today
-  const ch = choresOn(t);
+  const ch = choresToday();
   if (ch.length) {
     const dn = S.choreDone[key(t)] || {};
-    h += `<div class="card list"><h2>Chores today</h2>` + ch.map(c => `<div class="item ${dn[c.id] ? 'done' : ''}"><div class="emoji">${c.emoji}</div><div class="grow">${esc(c.name)}<div class="small muted">${c.mins} min${c.time ? ' · ' + c.time : ''}</div></div>
+    h += `<div class="card list"><h2>Chores today</h2>` + ch.map(c => `<div class="item ${dn[c.id] ? 'done' : ''}"><div class="emoji">${c.emoji}</div><div class="grow">${esc(c.name)}<div class="small muted">${c.mins} min${c.late ? ' · missed on ' + c.late : ''}${c.time ? ' · ' + c.time : ''}</div></div>
       ${dn[c.id] ? '' : `<button class="btn sm alt" data-act="choreTimer" data-id="${c.id}">Start</button>`}
       <button class="check ${dn[c.id] ? 'on' : ''}" data-act="chore" data-id="${c.id}" data-d="${key(t)}">${dn[c.id] ? '✓' : ''}</button></div>`).join('') + `</div>`;
   }
@@ -235,9 +368,9 @@ function vToday() {
   // Tomorrow
   const tm = addDays(t, 1); const notes = [];
   for (const s of SLOTS) { const r = R(getMeal(tm, s)); if (r && r.night && !covered(tm, s)) notes.push('🌙 Tonight: ' + r.night + ' (' + r.name + ')'); }
-  if (isPrepDay(tm)) { const sess = prepSession(tm); sess.list.forEach(x => { if (x.r.night) notes.push('🌙 Tonight: ' + x.r.night + ' (prep day tomorrow)'); }); if (sess.portions) notes.push('🍲 Tomorrow is meal prep day: ' + sess.portions + ' meals, about ' + sess.mins + ' min.'); }
+  if (isPrepDay(tm)) { const sess = prepSession(tm); sess.list.forEach(x => { if (x.r.night) notes.push('🌙 Tonight: ' + x.r.night + ' (prep day tomorrow)'); }); if (sess.portions) notes.push('🍲 Tomorrow is a cooking day: ' + sess.portions + ' meals, about ' + sess.mins + ' min.'); }
   const lb = getMeal(tm, 'lunch'); if (lb && tm.getDay() >= 1 && tm.getDay() <= 5 && lb !== 'out' && lb !== 'skip') notes.push('🍱 Tomorrow\'s lunch box: ' + mealName(lb) + (fromPrep(tm, 'lunch') ? ' (from your prep, pack it tonight)' : ''));
-  if (tm.getDay() === S.settings.shopDay) { const sl = shopList(shopWeek(0)); notes.push('🛒 Shopping tomorrow: ' + sl.buying.length + ' items, about ' + K(sl.total)); }
+  if (tm.getDay() === S.settings.shopDay) { const sl = shopList(0); notes.push('🛒 Shopping tomorrow: ' + sl.buying.length + ' items, about ' + K(sl.total)); }
   if (notes.length) h += `<div class="card"><h2>Tomorrow</h2>${notes.map(n => `<div style="margin:6px 0">${esc(n)}</div>`).join('')}</div>`;
 
   const st = streak();
@@ -254,13 +387,15 @@ function vWeek() {
   const ws = addDays(weekStart(today()), 7 * ui.weekOff); const we = addDays(ws, 6);
   const mc = weekMealsCost(ws);
   let h = `<div class="row" style="margin:8px 0"><button class="iconbtn" data-act="week" data-n="-1">‹</button><div class="grow" style="text-align:center"><b>${nice(ws)} – ${nice(we)}</b><div class="small muted">${mc.n} meals planned · about ${K(mc.c)}</div></div><button class="iconbtn" data-act="week" data-n="1">›</button></div>`;
-  h += `<div class="row" style="margin-bottom:6px"><button class="btn grow" data-act="fill">✨ Fill my week</button><button class="btn alt" data-act="copyWeek">Copy last week</button><button class="btn ghost" data-act="clearWeek">Clear</button></div>`;
+  h += `<div class="row" style="margin-bottom:6px"><button class="btn grow" data-act="fill">✨ New plan</button><button class="btn alt" data-act="prefs">My food</button><button class="btn ghost" data-act="clearWeek">Clear</button></div>`;
   for (let i = 0; i < 7; i++) {
     const d = addDays(ws, i); const isT = key(d) === key(today());
-    h += `<div class="card day ${isT ? 'today' : ''}"><div class="row"><b class="grow">${DAYS_LONG[d.getDay()]} ${d.getDate()}${isT ? ' · today' : ''}</b>${isPrepDay(d) ? '<span class="pill o">🍲 Prep day</span>' : ''}${d.getDay() === S.settings.shopDay ? ' <span class="pill">🛒 Shop</span>' : ''}</div>`;
+    if (d < today() && !SLOTS.some(x => getMeal(d, x))) continue;
+    h += `<div class="card day ${isT ? 'today' : ''}"><div class="row"><b class="grow">${DAYS_LONG[d.getDay()]} ${d.getDate()}${isT ? ' · today' : ''}</b>${isPrepDay(d) ? '<span class="pill o">🍲 Cook</span>' : ''}${d.getDay() === S.settings.shopDay ? ' <span class="pill">🛒 Shop</span>' : ''}</div>`;
     for (const s of SLOTS) {
       const id = getMeal(d, s); const cov = covered(d, s);
-      h += `<div class="slot" data-act="pick" data-d="${key(d)}" data-s="${s}"><div class="lbl">${slotLabel(s, d)}</div><div class="meal ${id ? '' : 'empty'}">${id ? esc(mealName(id)) : '+ add'}${cov ? `<div class="small muted">from ${DAYS[cov.getDay()]} prep</div>` : ''}</div></div>`;
+      const r = R(id); const past = d < today();
+      h += `<div class="slot">${r ? `<div data-act="recipe" data-id="${r.id}">${pic(r)}</div>` : ''}<div class="meal ${id ? '' : 'empty'}" data-act="pick" data-d="${key(d)}" data-s="${s}"><div class="small muted">${slotLabel(s, d)}${cov && key(cov) !== key(d) ? ` · made ${DAYS[cov.getDay()]}` : ''}</div>${id ? esc(r ? r.name : mealName(id)) : '+ add'}</div>${r && !past ? `<button class="iconbtn" data-act="swap" data-d="${key(d)}" data-s="${s}" aria-label="Swap this meal">↻</button>` : ''}</div>`;
     }
     h += `</div>`;
   }
@@ -269,69 +404,52 @@ function vWeek() {
 function vRecipes() {
   const q = ui.recipeQ.toLowerCase();
   const list = S.recipes.filter(r => !q || r.name.toLowerCase().includes(q));
-  let h = `<div class="row" style="margin:8px 0"><input id="rq" placeholder="Search recipes" value="${esc(ui.recipeQ)}"><button class="btn" data-act="newRecipe">+ New</button></div>`;
-  const groups = [['Breakfast', r => r.meals.includes('breakfast')], ['Lunch, lunch box and supper', r => !r.meals.includes('breakfast')]];
+  let h = `<div class="row" style="margin:8px 0"><input id="rq" placeholder="Search recipes" value="${esc(ui.recipeQ)}"><button class="btn" style="white-space:nowrap" data-act="newRecipe">+ New</button></div><button class="btn orange wide" data-act="addVideo">▶ Add a recipe from a video</button>`;
+  const main = r => !r.meals.includes('breakfast') && !r.meals.includes('snack'); const ok = r => allowed(r, r.meals[0]);
+  const groups = [['Breakfast', r => r.meals.includes('breakfast')], ['Lunch box and supper', r => main(r) && ok(r)], ['Snacks', r => r.meals.includes('snack')], ['Not used in your plans', r => main(r) && !ok(r)]];
   for (const [g, f] of groups) {
     const rs = list.filter(f); if (!rs.length) continue;
-    h += `<div class="section-t">${g}</div><div class="card list">` + rs.map(r => `<div class="item" data-act="recipe" data-id="${r.id}"><div class="emoji">${r.emoji}</div><div class="grow"><div>${esc(r.name)}</div><div class="small muted">${r.mins} min · ${K(portionCost(r))} per meal ${r.prep ? '· <span class="pill o">prep ahead</span>' : ''}</div></div><div class="muted">›</div></div>`).join('') + `</div>`;
+    h += `<div class="section-t">${g}</div><div class="card list">` + rs.map(r => `<div class="item" data-act="recipe" data-id="${r.id}">${pic(r)}<div class="grow"><div>${esc(r.name)}</div><div class="small muted">${r.mins} min · ${K(portionCost(r))} per meal ${r.prep ? '· <span class="pill o">prep ahead</span>' : ''}</div></div><div class="muted">›</div></div>`).join('') + `</div>`;
   }
   if (!list.length) h += `<div class="empty-state">No recipes match.</div>`;
   return h;
 }
 function fillWeek() {
-  const ws = addDays(weekStart(today()), 7 * ui.weekOff);
-  const shuffle = a => a.map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
-  const bf = shuffle(S.recipes.filter(r => r.meals.includes('breakfast')));
-  const mains = S.recipes.filter(r => !r.meals.includes('breakfast'));
-  const prepM = shuffle(mains.filter(r => r.prep)); const freshM = shuffle(mains.filter(r => !r.prep));
-  const bfPick = [bf[0], bf[1] || bf[0]].filter(Boolean);
-  let pi = 0, fi = 0, wi = 0; let lunchR = null, supR = null, winKey = null;
-  for (let i = 0; i < 7; i++) {
-    const d = addDays(ws, i); if (d < today()) continue;
-    const w = windowStart(d); const wk = w ? key(w) : 'none';
-    if (wk !== winKey) { winKey = wk; lunchR = prepM[pi++ % Math.max(1, prepM.length)]; supR = prepM[pi++ % Math.max(1, prepM.length)]; wi = 0; }
-    if (!getMeal(d, 'breakfast') && bfPick.length) setMeal(d, 'breakfast', bfPick[i % bfPick.length].id);
-    if (!getMeal(d, 'lunch')) {
-      const weekday = d.getDay() >= 1 && d.getDay() <= 5;
-      const pick = weekday && lunchR && w && dayDiff(w, d) < lunchR.keeps ? lunchR : (freshM[fi++ % Math.max(1, freshM.length)] || lunchR);
-      if (pick) setMeal(d, 'lunch', pick.id);
-    }
-    if (!getMeal(d, 'supper')) {
-      const pick = supR && w && wi < 2 && dayDiff(w, d) < supR.keeps ? supR : (freshM[fi++ % Math.max(1, freshM.length)] || supR);
-      if (pick) setMeal(d, 'supper', pick.id);
-    }
-    wi++;
-  }
-  save(); render(); toast('Week filled. Tap any meal to change it.');
+  const ws = addDays(weekStart(today()), 7 * ui.weekOff); delete S.cleared[key(ws)];
+  wipe(ws, addDays(ws, 6)); fillWeek0(ws); save(); render(); toast('New plan ready. Meals you picked yourself stayed.');
 }
 
 // ---------------------------------------------------------------- SHOP
 function vShop() {
-  const ws = shopWeek(ui.shopOff); const sl = shopList(ws); const st = sl.st;
-  let h = `<div class="row" style="margin:8px 0"><button class="iconbtn" data-act="shopWeek" data-n="-1">‹</button><div class="grow" style="text-align:center"><b>Food for ${nice(ws)} – ${nice(addDays(ws, 6))}</b><div class="small muted">About ${K(sl.total)} · in basket ${K(sl.ticked)}</div></div><button class="iconbtn" data-act="shopWeek" data-n="1">›</button></div>`;
-  if (!sl.items.length && !st.extras.length) return h + `<div class="card empty-state">No meals planned for this week yet.<br><br><button class="btn" data-act="goPlan">Plan meals</button></div>`;
-  const row = i => {
-    const on = st.checked[i.k];
-    const amt = packText(i);
-    return `<div class="item ${on ? 'done' : ''}"><button class="check ${on ? 'on' : ''}" data-act="tick" data-k="${i.k}">${on ? '✓' : ''}</button><div class="grow">${esc(i.p.name)}<div class="small muted">${esc(amt)} · need ${fmtQty(i.q, i.p.unit)}</div></div>
-      <button class="price small" data-act="price" data-k="${i.k}">${K(i.cost)} ✎</button><button class="btn ghost sm" data-act="have" data-k="${i.k}" title="I have it">✕</button></div>`;
-  };
-  const big = sl.buying.filter(i => i.p.shop === 'big' && !i.staple), small = sl.buying.filter(i => i.p.shop !== 'big' && !i.staple);
-  const stapleBuy = sl.buying.filter(i => i.staple);
-  if (big.length) h += `<div class="section-t">🏬 Big shop (Chipiku / Sana)</div><div class="card list">${big.map(row).join('')}</div>`;
-  if (small.length) h += `<div class="section-t">🏪 Small shop / market near home</div><div class="card list">${small.map(row).join('')}</div>`;
-  if (stapleBuy.length) h += `<div class="section-t">🧂 Pantry items you're buying</div><div class="card list">${stapleBuy.map(row).join('')}</div>`;
-  if (st.extras.length) h += `<div class="section-t">➕ Extras</div><div class="card list">` + st.extras.map(e => `<div class="item ${e.done ? 'done' : ''}"><button class="check ${e.done ? 'on' : ''}" data-act="tickX" data-id="${e.id}">${e.done ? '✓' : ''}</button><div class="grow">${esc(e.name)}</div><span class="price small">${K(e.price)}</span><button class="btn ghost sm" data-act="delX" data-id="${e.id}">✕</button></div>`).join('') + `</div>`;
+  const seg = [['now', 'This shop'], ['next', 'Next week'], ['kitchen', 'My kitchen']];
+  const h = `<div class="seg">${seg.map(([v, n]) => `<button class="${ui.shopView === v ? 'on' : ''}" data-act="shopView" data-v="${v}">${n}</button>`).join('')}</div>`;
+  return h + (ui.shopView === 'kitchen' ? vKitchen() : vList(ui.shopView === 'next' ? 1 : 0));
+}
+function vKitchen() {
+  const list = Object.entries(S.prices).sort((a, b) => a[1].name.localeCompare(b[1].name));
+  const need = needFor(today(), shopRange(0).end);
+  const row = ([k, p]) => { const on = hasIt(k); return `<button class="chip ${on ? 'on' : ''}" data-act="kit" data-k="${k}">${on ? '✓ ' : ''}${esc(p.name)}${on ? ` <small>${fmtQty(S.kitchen[k], p.unit)}</small>` : ''}</button>`; };
+  const sec = (t, f) => { const l = list.filter(f); return l.length ? `<div class="section-t">${t}</div><div class="card"><div class="chips">${l.map(row).join('')}</div></div>` : ''; };
+  return `<div class="tip" style="margin:8px 0">Tap what you have at home. Everything your plan needs that isn't ticked goes on the shopping list. Amounts go down by themselves when you mark meals as cooked.</div>` +
+    sec('Needed for your plan', ([k]) => need[k]) + sec('Other food', ([k]) => !need[k]) + `<button class="btn alt wide" data-act="newIng2">+ Add another ingredient</button>`;
+}
+function vList(off) {
+  const sl = shopList(off);
+  let h = `<div class="card"><div class="row"><div class="grow"><b>${nice(sl.start)} – ${nice(sl.end)}</b><div class="small muted">${sl.buying.length} things to buy</div></div><div style="text-align:right"><div class="big">${K(sl.total)}</div><div class="small muted">${off ? 'estimate' : 'in basket ' + K(sl.ticked)}</div></div></div></div>`;
+  if (!off && !Object.keys(S.kitchen).length) h += `<div class="card hero"><div class="big">What do you already have?</div><div class="small muted" style="margin:4px 0 10px">Tick it once and the app remembers. Your list gets shorter and cheaper.</div><button class="btn wide" data-act="shopView" data-v="kitchen">Check my kitchen</button></div>`;
+  const row = i => { const on = !!i.bought;
+    return `<div class="item ${on ? 'done' : ''}">${off ? '' : `<button class="check ${on ? 'on' : ''}" data-act="tick" data-k="${i.k}" aria-label="In basket">${on ? '✓' : ''}</button>`}<div class="grow">${esc(i.p.name)}<div class="small muted">${esc(packText(i))} · need ${fmtQty(i.q, i.p.unit)}${i.have > 0 && !on ? ', have ' + fmtQty(i.have, i.p.unit) : ''}</div></div>
+      <button class="price small" data-act="price" data-k="${i.k}">${K(i.cost)} ✎</button>${off || on ? '' : `<button class="btn alt sm" data-act="have" data-k="${i.k}">Have it</button>`}</div>`; };
+  const big = sl.buying.filter(i => i.p.shop === 'big'), small = sl.buying.filter(i => i.p.shop !== 'big');
+  if (big.length) h += `<div class="section-t">🏬 Big shop (Chipiku / Sana) · ${K(big.reduce((s, i) => s + i.cost, 0))}</div><div class="card list">${big.map(row).join('')}</div>`;
+  if (small.length) h += `<div class="section-t">🏪 Small shop / market · ${K(small.reduce((s, i) => s + i.cost, 0))}</div><div class="card list">${small.map(row).join('')}</div>`;
+  if (off) return h + `<div class="small muted" style="margin:8px 4px">This is a look ahead. It moves to your shopping list when the time comes.</div>`;
+  if (sl.extras.length) h += `<div class="section-t">➕ Extras</div><div class="card list">` + sl.extras.map(e => `<div class="item ${e.done ? 'done' : ''}"><button class="check ${e.done ? 'on' : ''}" data-act="tickX" data-id="${e.id}">${e.done ? '✓' : ''}</button><div class="grow">${esc(e.name)}</div><span class="price small">${K(e.price)}</span><button class="btn ghost sm" data-act="delX" data-id="${e.id}">✕</button></div>`).join('') + `</div>`;
   h += `<div class="row" style="margin:8px 0"><input id="xname" placeholder="Add something else (e.g. soap)"><input id="xprice" type="number" inputmode="numeric" placeholder="K" style="width:90px"><button class="btn" data-act="addX">Add</button></div>`;
-
-  const staples = sl.items.filter(i => i.staple && !st.need[i.k]);
-  if (staples.length) h += `<div class="section-t">🧂 Pantry check: tap if you're running low</div><div class="card"><div class="chips">${staples.map(i => `<button class="chip" data-act="need" data-k="${i.k}">${esc(i.p.name)}</button>`).join('')}</div></div>`;
-  const hidden = sl.items.filter(i => !i.staple && st.have[i.k]);
-  if (hidden.length) h += `<div class="section-t">Already at home</div><div class="card"><div class="chips">${hidden.map(i => `<button class="chip" data-act="have" data-k="${i.k}">↩ ${esc(i.p.name)}</button>`).join('')}</div></div>`;
-
+  const got = sl.items.filter(i => !i.short && !i.bought);
+  if (got.length) h += `<div class="section-t">✓ Already at home (tap if it's finished)</div><div class="card"><div class="chips">${got.map(i => `<button class="chip" data-act="dont" data-k="${i.k}">${esc(i.p.name)}</button>`).join('')}</div></div>`;
   h += `<div class="row" style="margin:14px 0"><button class="btn alt grow" data-act="shareList">Share list</button><button class="btn orange grow" data-act="doneShop">Done shopping</button></div>`;
-  h += `<div class="small muted" style="margin:0 4px 10px">Prices are estimates. Tap a price to put in what you really paid. The app remembers it next time.</div>`;
-  return h;
+  return h + `<div class="small muted" style="margin:0 4px 10px">Prices are estimates. Tap a price to put in what you really paid and the app remembers it.</div>`;
 }
 function packText(i) {
   const p = i.p;
@@ -340,13 +458,13 @@ function packText(i) {
   return i.packs + ' × ' + p.packName;
 }
 function shareText() {
-  const ws = shopWeek(ui.shopOff); const sl = shopList(ws);
+  const sl = shopList(0);
   const line = i => '☐ ' + i.p.name + ' – ' + packText(i);
-  let t = '🛒 Shopping list (' + nice(ws) + ')\n';
+  let t = '🛒 Shopping list (' + nice(sl.start) + ' – ' + nice(sl.end) + ')\n';
   const big = sl.buying.filter(i => i.p.shop === 'big'), small = sl.buying.filter(i => i.p.shop !== 'big');
   if (big.length) t += '\nBig shop:\n' + big.map(line).join('\n');
   if (small.length) t += '\n\nSmall shop / market:\n' + small.map(line).join('\n');
-  if (sl.st.extras.length) t += '\n\nExtras:\n' + sl.st.extras.map(e => '☐ ' + e.name).join('\n');
+  if (sl.extras.length) t += '\n\nExtras:\n' + sl.extras.map(e => '☐ ' + e.name).join('\n');
   return t + '\n\nAbout ' + K(sl.total);
 }
 
@@ -355,19 +473,19 @@ function vChores() {
   let h = `<div class="seg"><button class="${ui.choreView === 'today' ? 'on' : ''}" data-act="choreView" data-v="today">Today</button><button class="${ui.choreView === 'week' ? 'on' : ''}" data-act="choreView" data-v="week">This week</button><button class="${ui.choreView === 'all' ? 'on' : ''}" data-act="choreView" data-v="all">Edit chores</button></div>`;
   const t = today();
   if (ui.choreView === 'today') {
-    const ch = choresOn(t); const dn = S.choreDone[key(t)] || {};
+    const ch = choresToday(); const dn = S.choreDone[key(t)] || {};
     const left = ch.filter(c => !dn[c.id]);
     h += `<div class="card"><div class="big">${left.length ? left.length + ' to do today' : 'All done today 🎉'}</div><div class="small muted">About ${left.reduce((s, c) => s + c.mins, 0)} minutes in total</div></div>`;
     if (left.length) h += `<button class="btn orange wide" data-act="choreTimer" data-id="${left.sort((a, b) => a.mins - b.mins)[0].id}">▶ Start with the quickest one</button>`;
-    h += `<div class="card list">` + (ch.length ? ch.map(c => `<div class="item ${dn[c.id] ? 'done' : ''}"><div class="emoji">${c.emoji}</div><div class="grow">${esc(c.name)}<div class="small muted">${c.mins} min${c.time ? ' · reminder ' + c.time : ''}</div></div>${dn[c.id] ? '' : `<button class="btn sm alt" data-act="choreTimer" data-id="${c.id}">Start</button>`}<button class="check ${dn[c.id] ? 'on' : ''}" data-act="chore" data-id="${c.id}" data-d="${key(t)}">${dn[c.id] ? '✓' : ''}</button></div>`).join('') : '<div class="empty-state">No chores today. Rest.</div>') + `</div>`;
+    h += `<div class="card list">` + (ch.length ? ch.map(c => `<div class="item ${dn[c.id] ? 'done' : ''}"><div class="emoji">${c.emoji}</div><div class="grow">${esc(c.name)}<div class="small muted">${c.mins} min${c.late ? ' · missed on ' + c.late : ''}${c.time ? ' · reminder ' + c.time : ''}</div></div>${dn[c.id] ? '' : `<button class="btn sm alt" data-act="choreTimer" data-id="${c.id}">Start</button>`}<button class="check ${dn[c.id] ? 'on' : ''}" data-act="chore" data-id="${c.id}" data-d="${key(t)}">${dn[c.id] ? '✓' : ''}</button></div>`).join('') : '<div class="empty-state">No chores today. Rest.</div>') + `</div>`;
   } else if (ui.choreView === 'week') {
-    const ws = weekStart(t);
+    const ws = t;
     for (let i = 0; i < 7; i++) {
       const d = addDays(ws, i); const ch = choresOn(d); const dn = S.choreDone[key(d)] || {};
       h += `<div class="card ${key(d) === key(t) ? 'day today' : 'day'}"><b>${DAYS_LONG[d.getDay()]} ${d.getDate()}</b>` + (ch.length ? ch.map(c => `<div class="slot ${dn[c.id] ? 'done' : ''}"><div class="emoji" style="font-size:18px">${c.emoji}</div><div class="grow">${esc(c.name)}</div><button class="check ${dn[c.id] ? 'on' : ''}" data-act="chore" data-id="${c.id}" data-d="${key(d)}">${dn[c.id] ? '✓' : ''}</button></div>`).join('') : '<div class="small muted">Free day</div>') + `</div>`;
     }
   } else {
-    h += `<button class="btn wide" data-act="editChore" style="margin:8px 0">+ Add a chore</button><div class="card list">` + S.chores.map(c => `<div class="item" data-act="editChore" data-id="${c.id}"><div class="emoji">${c.emoji}</div><div class="grow">${esc(c.name)}<div class="small muted">${c.days.length === 7 ? 'Every day' : c.days.map(x => DAYS[x]).join(', ')} · ${c.mins} min${c.time ? ' · reminder ' + c.time : ''}</div></div><div class="muted">›</div></div>`).join('') + `</div>`;
+    h += `<div class="tip" style="margin:8px 0">The app picks the days: long jobs at the weekend, little on cooking days. If you change a chore, your days are kept.</div><div class="row"><button class="btn grow" data-act="editChore">+ Add a chore</button><button class="btn alt" data-act="spread">Spread again</button></div><div class="card list">` + S.chores.map(c => `<div class="item" data-act="editChore" data-id="${c.id}"><div class="emoji">${c.emoji}</div><div class="grow">${esc(c.name)}<div class="small muted">${c.days.length === 7 ? 'Every day' : c.days.map(x => DAYS[x]).join(', ')} · ${c.mins} min${c.time ? ' · reminder ' + c.time : ''}</div></div><div class="muted">›</div></div>`).join('') + `</div>`;
   }
   return h;
 }
@@ -398,24 +516,77 @@ function overlay(html) { $('#overlay').innerHTML = html; $('#overlay').classList
 function closeOverlay() { $('#overlay').classList.remove('show'); $('#overlay').innerHTML = ''; call('keepScreenOn', false); if (timer.end) cancelTimer(); stopTick(); cook = null; draft = null; }
 
 function pickSheet(dk, slot) {
-  const d = parse(dk); const bf = slot === 'breakfast';
-  const rs = S.recipes.filter(r => bf ? r.meals.includes('breakfast') : !r.meals.includes('breakfast'));
+  const d = parse(dk);
+  const rs = S.recipes.filter(r => r.meals.includes(slot)).sort((a, b) => allowed(b, slot) - allowed(a, slot));
   const cur = getMeal(d, slot);
   sheet(`<h3>${slotLabel(slot, d)} · ${nice(d)}</h3><div class="list">` +
-    rs.map(r => `<div class="item" data-act="setMeal" data-d="${dk}" data-s="${slot}" data-id="${r.id}"><div class="emoji">${r.emoji}</div><div class="grow">${esc(r.name)}<div class="small muted">${r.mins} min · ${K(portionCost(r))}${r.prep ? ' · prep ahead' : ''}</div></div>${cur === r.id ? '✓' : ''}</div>`).join('') +
+    rs.map(r => `<div class="item" data-act="setMeal" data-d="${dk}" data-s="${slot}" data-id="${r.id}">${pic(r)}<div class="grow">${esc(r.name)}<div class="small muted">${r.mins} min · ${K(portionCost(r))}${r.prep ? ' · prep ahead' : ''}</div></div>${cur === r.id ? '✓' : ''}</div>`).join('') +
     `<div class="item" data-act="setMeal" data-d="${dk}" data-s="${slot}" data-id="out"><div class="emoji">🍽️</div><div class="grow">Buy food / eat out<div class="small muted">${K(S.settings.outCost)}</div></div>${cur === 'out' ? '✓' : ''}</div>
      <div class="item" data-act="setMeal" data-d="${dk}" data-s="${slot}" data-id=""><div class="emoji">➖</div><div class="grow">Nothing planned</div></div></div>
      ${cur && R(cur) ? `<button class="btn wide" style="margin-top:10px" data-act="cook" data-id="${cur}" data-d="${dk}" data-s="${slot}">▶ Cook this now</button>` : ''}`);
 }
 
-function recipeSheet(id) {
-  const r = R(id);
-  sheet(`<div class="row"><div class="emoji" style="font-size:36px">${r.emoji}</div><div class="grow"><h3 style="margin:0">${esc(r.name)}</h3><div class="small muted">${r.mins} min · ${K(portionCost(r))} per meal${r.prep ? ` · keeps ${r.keeps} days` : ''}</div></div></div>
+function recipeSheet(id, keep) {
+  const r = R(id); if (!r) return; const n = S.settings.people; const top = keep ? $('#sheet').scrollTop : 0; const yt = vidId(r.video);
+  sheet(`<div data-recipe="${r.id}" style="position:relative" data-act="video" data-id="${r.id}">${pic(r, 1)}<div class="play">▶ ${r.video ? 'Watch the video' : 'Find a video'}</div></div>
+    <h3 style="margin:12px 0 2px">${esc(r.name)}</h3><div class="small muted">${r.mins} min · about ${K(portionCost(r) * n)}${r.prep ? ` · keeps ${r.keeps} days in the fridge` : ''}</div>
+    ${r.sum ? `<p style="margin:10px 0">${esc(r.sum)}</p>` : ''}
+    ${yt ? `<div class="frames">${[1, 2, 3].map(i => `<img src="https://i.ytimg.com/vi/${yt}/mq${i}.jpg" alt="" loading="lazy" onerror="this.remove()">`).join('')}</div>` : ''}
+    ${r.vt ? `<div class="small muted">Video: ${esc(r.vt)}${r.vc ? ' by ' + esc(r.vc) : ''}</div>` : ''}
+    ${r.vd ? `<details style="margin-top:6px"><summary class="small muted">What the video says</summary><div class="small" style="white-space:pre-line;margin-top:6px">${esc(r.vd)}</div></details>` : ''}
     ${r.night ? `<div class="tip" style="margin-top:10px">🌙 Night before: ${esc(r.night)}</div>` : ''}
-    <div class="row" style="margin:12px 0"><button class="btn grow" data-act="cook" data-id="${r.id}">▶ Cook now</button><button class="btn alt grow" data-act="video" data-id="${r.id}">▶ Watch video</button></div>
-    <div class="section-t">You need (1 meal)</div><div>${r.ing.map(i => `<div style="margin:5px 0">• ${esc(P(i.k).name)} – ${fmtQty(i.q, P(i.k).unit)}</div>`).join('')}</div>
+    <button class="btn wide" style="margin:12px 0" data-act="cook" data-id="${r.id}">▶ Cook now, step by step</button>
+    <div class="section-t">Ingredients: do you have them?</div><div class="list">${r.ing.map(i => { const on = hasIt(i.k, i.q * n); return `<div class="item"><div class="grow">${esc(P(i.k).name)}<div class="small muted">${fmtQty(i.q * n, P(i.k).unit)}</div></div><div class="yn"><button class="${on ? 'on' : ''}" data-act="ingHave" data-id="${r.id}" data-k="${i.k}" data-qty="${i.q * n}">Have</button><button class="${on ? '' : 'no'}" data-act="ingNeed" data-id="${r.id}" data-k="${i.k}" data-qty="${i.q * n}">${S.manual[i.k] ? 'On list' : 'Need'}</button></div></div>`; }).join('')}</div>
+    <button class="btn alt wide" style="margin-top:6px" data-act="ingAll" data-id="${r.id}">🛒 Put everything I need on the list</button>
     <div class="section-t">Steps</div><ol style="padding-left:20px;margin:6px 0">${r.steps.map(s => `<li style="margin:6px 0">${esc(s.t)}${s.mins ? ` <span class="muted small">(${s.mins} min)</span>` : ''}</li>`).join('')}</ol>
     <div class="row" style="margin-top:12px"><button class="btn alt grow" data-act="editRecipe" data-id="${r.id}">Edit recipe</button><button class="btn danger" data-act="delRecipe" data-id="${r.id}">Delete</button></div>`);
+  $('#sheet').scrollTop = top;
+  if (!keep && r.video && r.vd === undefined) call('fetchVideo', r.video, r.id);
+}
+
+// ---------------------------------------------------------------- recipes from videos
+function videoSheet(link) {
+  sheet(`<h3>Add a recipe from a video</h3><div class="muted small">Paste a YouTube or TikTok link. Or in YouTube or TikTok, tap Share and choose Home Planner.</div>
+   <label class="f">Link</label><input id="vLink" value="${esc(link || '')}" placeholder="https://youtu.be/...">
+   <div id="vMsg" class="small muted" style="margin-top:8px"></div><button class="btn wide" style="margin-top:12px" data-act="getVideo">Get the recipe</button>`);
+}
+const WORDS = { rice: /\brice\b/, oil: /\boil\b/, salt: /\bsalt\b/, sugar: /\bsugar\b/, eggs: /\beggs?\b/, bread: /\bbread\b/, milk: /\bmilk\b/, tomato: /\btomato(es)?\b(?! paste| puree)/, tpaste: /tomato (paste|puree)/, onion: /\bonions?\b/, garlic: /\bgarlic\b/, pepper: /(bell|green|red|yellow) peppers?|capsicum/, carrot: /\bcarrots?\b/, cabbage: /\bcabbage\b/, potatoes: /(?<!sweet )\bpotato(es)?\b/, sweetpot: /sweet potato/, banana: /\bbananas?\b/, chicken: /\bchicken\b(?! (stock|broth|bouillon|cube))/, mince: /\bminced?\b (beef|meat)|(beef|meat) mince|ground beef/, beef: /\bbeef\b(?! (stock|broth|mince|cube))/, pork: /\bpork\b/, beans: /(?<!green )\bbeans\b/, soya: /soya? (chunks|pieces)/, spaghetti: /spaghetti/, macaroni: /macaroni|penne|\bpasta\b/, noodles: /noodles/, flour: /\bflour\b/, bakingp: /baking powder/, yeast: /\byeast\b/, margarine: /margarine|\bbutter\b/, cheese: /\bcheese\b|cheddar/, curry: /\bcurry\b/, cubes: /stock cube|bouillon|royco|knorr|seasoning cube/, pbutter: /peanut butter/, groundnuts: /groundnuts|\bpeanuts\b/, ufa: /maize (meal|flour)|\bnsima\b/, rape: /\brape\b|sukuma/, tea: /\btea\b/ };
+const typical = k => { const q = DEFAULT_RECIPES.flatMap(r => r.ing.filter(i => i[0] === k).map(i => i[1])).sort((a, b) => a - b); return q.length ? q[Math.floor(q.length / 2)] : 1; };
+function draftFromVideo(v, link) {
+  const title = (v.title || '').replace(/#\S+/g, '').replace(/\s+/g, ' ').trim(); const text = (v.title + '\n' + (v.desc || '')).toLowerCase();
+  const ing = Object.keys(WORDS).filter(k => WORDS[k].test(text) && P(k).price !== undefined && S.prices[k]).filter((k, _, a) => !(k === 'beef' && a.includes('mince')) && !(k === 'groundnuts' && a.includes('pbutter'))).map(k => ({ k, q: typical(k) }));
+  const lines = (v.desc || '').split('\n').map(l => l.trim()).filter(Boolean); const at0 = lines.findIndex(l => /^(method|directions?|instructions?|steps?|preparation|how to (make|prepare|cook))\b/i.test(l));
+  const steps = (at0 >= 0 ? lines.slice(at0 + 1) : []).filter(l => l.length > 12 && !/https?:|#|subscribe|follow me|instagram|facebook/i.test(l)).slice(0, 15).map(l => { const m = /(\d+)(?:\s*(?:-|to)\s*\d+)?\s*min/i.exec(l); return { t: l.replace(/^(step\s*)?\d+[.):]\s*/i, ''), mins: m ? Math.min(240, +m[1]) : 0 }; });
+  closeSheet();
+  draft = { id: 'r' + uid(), name: title.slice(0, 60), emoji: '🍲', meals: ['lunch', 'supper'], mins: 30, prep: true, keeps: 3, first: '', night: '', video: link, vt: title, vc: v.author || '', vd: cleanDesc(v.desc), sum: '', thumb: v.thumb || '', ing: ing.length ? ing : [{ k: 'onion', q: 1 }], steps: steps.length ? steps : [{ t: 'Play the video and cook along.', mins: 0 }], isNew: true };
+  drawEditor(); toast(ing.length ? 'Found ' + ing.length + ' ingredients. Check the amounts, then Save.' : 'The video lists no ingredients. Add them, then Save.');
+}
+const cleanDesc = t => (t || '').split('\n').filter(l => !/https?:|subscribe|follow me|instagram|facebook|^\s*#/i.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 900);
+let wanted = '';
+window.onVideo = function (json) {
+  let v; try { v = JSON.parse(json); } catch (e) { return; }
+  if (v.tag === 'new') { if (!wanted || !$('#vMsg')) return; const l = wanted; wanted = ''; if (v.error) { $('#vMsg').innerHTML = 'Could not read that video. Check your internet and the link. <button class="btn ghost sm" data-act="byHand">Type it in myself</button>'; ui.link = l; } else draftFromVideo(v, l); return; }
+  const r = R(v.tag); if (!r || v.error) return;
+  r.vd = cleanDesc(v.desc); if (v.title) r.vt = v.title; r.vc = v.author || ''; save();
+  if ($('#sheet').classList.contains('show') && $(`#sheet [data-recipe="${r.id}"]`)) recipeSheet(r.id, true);
+};
+const linkIn = t => { const m = /https:\/\/(?:[\w-]+\.)?(?:youtube\.com|youtu\.be|tiktok\.com)\/[^\s"'<>]+/i.exec(t || ''); return m ? m[0] : ''; };
+
+// ---------------------------------------------------------------- first question and food choices
+function setupView() {
+  overlay(`<div class="cook"><div class="step"><div style="font-size:54px">🍲</div><p>One question, then your plan is ready.</p><div>Do you have a working fridge at home?</div>
+   <div class="muted small">It decides if you can cook once and eat for days. Cooked food left out overnight isn't safe to eat.</div>
+   <button class="btn orange wide" data-act="setFridge" data-v="1">Yes, I have a fridge</button><button class="btn alt wide" data-act="setFridge" data-v="0">No fridge</button></div></div>`);
+}
+function prefsSheet() {
+  const s = S.settings; const chips = (n, l) => `<div class="chips">${l.map(([v, t]) => `<button class="chip ${s[n].includes(v) ? 'on' : ''}" data-act="pref" data-n="${n}" data-v="${v}">${t}</button>`).join('')}</div>`;
+  const yes = (n, t) => `<button class="chip ${s[n] ? 'on' : ''}" data-act="prefB" data-n="${n}">${t}</button>`;
+  sheet(`<h3>My food</h3><div class="small muted">Every plan follows this.</div>
+   <label class="f">Main foods</label>${chips('bases', [['rice', 'Rice'], ['pasta', 'Pasta and noodles'], ['potato', 'Potatoes'], ['nsima', 'Nsima']])}
+   <label class="f">Proteins</label>${chips('prots', [['chicken', 'Chicken and eggs'], ['meat', 'Beef and pork'], ['beans', 'Beans and soya'], ['fish', 'Fish']])}
+   <label class="f">Kitchen</label><div class="chips">${yes('fridge', 'Fridge')}${yes('oven', 'Oven')}</div>
+   <label class="f">Cooking for how many people?</label><div class="chips">${[1, 2, 3, 4, 5, 6].map(n => `<button class="chip ${s.people === n ? 'on' : ''}" data-act="people" data-v="${n}">${n}</button>`).join('')}</div>
+   <button class="btn wide" style="margin-top:16px" data-act="savePrefs">Make my plan</button>`);
 }
 
 // ---------------------------------------------------------------- recipe editor
@@ -431,12 +602,13 @@ function drawEditor() {
   const opts = sel => Object.entries(S.prices).sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([k, p]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(p.name)} (${p.unit})</option>`).join('') + `<option value="__new">+ New ingredient…</option>`;
   overlay(`<header class="top"><button class="iconbtn" data-act="closeOverlay">✕</button><h1>${r.isNew ? 'New recipe' : 'Edit recipe'}</h1><button class="btn" data-act="saveRecipe">Save</button></header><main>
    <div class="card"><div class="row"><input id="eEmoji" value="${esc(r.emoji)}" style="width:64px;text-align:center;font-size:22px"><input id="eName" placeholder="Recipe name" value="${esc(r.name)}"></div>
-   <label class="f">Meal</label><div class="chips">${['breakfast', 'lunch', 'supper'].map(m => `<button class="chip ${r.meals.includes(m) ? 'on' : ''}" data-act="eMeal" data-m="${m}">${m === 'lunch' ? 'Lunch / lunch box' : m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div>
+   <label class="f">Meal</label><div class="chips">${SLOTS.map(m => `<button class="chip ${r.meals.includes(m) ? 'on' : ''}" data-act="eMeal" data-m="${m}">${m === 'lunch' ? 'Lunch / lunch box' : m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div>
    <div class="row"><div class="grow"><label class="f">Minutes</label><input id="eMins" type="number" value="${r.mins}"></div><div class="grow"><label class="f">Keeps (days)</label><input id="eKeeps" type="number" value="${r.keeps}"></div></div>
-   <label class="f"><input type="checkbox" id="ePrep" ${r.prep ? 'checked' : ''} style="width:auto"> Good to cook ahead on meal prep day</label>
+   <label class="f"><input type="checkbox" id="ePrep" ${r.prep ? 'checked' : ''} style="width:auto"> Good to cook ahead and keep in the fridge</label>
    <label class="f">Tiny first step (to help you start)</label><input id="eFirst" value="${esc(r.first)}" placeholder="e.g. Put a pot of water on the stove">
    <label class="f">Night-before reminder (optional)</label><input id="eNight" value="${esc(r.night)}" placeholder="e.g. Soak the beans tonight">
-   <label class="f">YouTube or TikTok video link (optional)</label><input id="eVideo" value="${esc(r.video)}" placeholder="Paste a link to a video or Short"></div>
+   <label class="f">YouTube or TikTok video link (optional)</label><input id="eVideo" value="${esc(r.video)}" placeholder="Paste a link to a video or Short">
+   <label class="f">Short summary (optional)</label><textarea id="eSum">${esc(r.sum || '')}</textarea></div>
    <div class="card"><h2>Ingredients for 1 meal</h2>${r.ing.map((i, n) => `<div class="ingrow"><select data-ing="${n}">${opts(i.k)}</select><input type="number" step="any" data-q="${n}" value="${i.q}"><span class="small muted" style="width:38px">${esc(P(i.k).unit)}</span><button class="btn ghost sm" data-act="eDelIng" data-n="${n}">✕</button></div>`).join('')}
    <button class="btn alt sm" data-act="eAddIng">+ Ingredient</button></div>
    <div class="card"><h2>Steps</h2>${r.steps.map((s, n) => `<div class="steprow"><span class="muted">${n + 1}.</span><textarea data-st="${n}">${esc(s.t)}</textarea><input type="number" data-sm="${n}" value="${s.mins || ''}" placeholder="min"><button class="btn ghost sm" data-act="eDelStep" data-n="${n}">✕</button></div>`).join('')}
@@ -445,7 +617,8 @@ function drawEditor() {
 function readEditor() {
   const r = draft;
   r.emoji = $('#eEmoji').value.trim() || '🍲'; r.name = $('#eName').value.trim(); r.mins = +$('#eMins').value || 0; r.keeps = Math.max(1, +$('#eKeeps').value || 1);
-  r.prep = $('#ePrep').checked; r.first = $('#eFirst').value.trim(); r.night = $('#eNight').value.trim(); r.video = $('#eVideo').value.trim();
+  r.prep = $('#ePrep').checked; r.first = $('#eFirst').value.trim(); r.night = $('#eNight').value.trim(); r.sum = $('#eSum').value.trim();
+  const nv = $('#eVideo').value.trim(); if (nv !== r.video) { r.video = nv; r.thumb = ''; r.vt = ''; r.vc = ''; delete r.vd; }
   document.querySelectorAll('[data-ing]').forEach(e => { r.ing[+e.dataset.ing].k = e.value; });
   document.querySelectorAll('[data-q]').forEach(e => { r.ing[+e.dataset.q].q = +e.value || 0; });
   document.querySelectorAll('[data-st]').forEach(e => { r.steps[+e.dataset.st].t = e.value; });
@@ -511,17 +684,18 @@ function drawCook() {
 function cookRecipe(id, dk, slot) {
   const r = R(id); if (!r) return;
   closeSheet();
-  const ing = r.ing.map(i => '• ' + P(i.k).name + ' – ' + fmtQty(i.q, P(i.k).unit)).join('\n');
+  let n = 1; if (r.bake && dk) while (n < r.keeps && getMeal(addDays(parse(dk), n), slot) === id) n++; else if (r.bake) n = r.keeps;
+  const ing = (n > 1 ? 'For ' + n + ' days:\n' : '') + r.ing.map(i => '• ' + P(i.k).name + ' – ' + fmtQty(i.q * n * S.settings.people, P(i.k).unit)).join('\n');
   startCook(r.emoji + ' ' + r.name, r.steps.map(s => ({ t: s.t, mins: s.mins })), {
     tiny: r.first, recipe: r, ing,
-    onFinish: () => { markCooked(dk ? parse(dk) : today(), slot || (r.meals.includes('breakfast') ? 'breakfast' : 'supper')); toast('Well done! Meal marked as cooked.'); }
+    onFinish: () => { if (dk) markCooked(parse(dk), slot); else { const s = SLOTS.find(x => getMeal(today(), x) === id && !(S.cooked[key(today())] || {})[x]); if (s) markCooked(today(), s); else { useUp(r.ing, n); save(); } } toast('Well done! Your kitchen list is updated.'); }
   });
 }
 function startPrep(k) {
   const sess = prepSession(parse(k));
-  if (!sess.portions) { toast('Nothing to prep. Plan prep-ahead meals first.'); return; }
+  if (!sess.portions) { toast('Nothing to cook ahead today.'); return; }
   const first = sess.list[0].r.first;
-  startCook('🍲 Meal prep', prepSteps(sess), { tiny: first, onFinish: () => { S.prepDone[k] = true; save(); toast('Meal prep done! ' + sess.portions + ' meals ready.'); } });
+  startCook('🍲 Cooking day', prepSteps(sess), { tiny: first, onFinish: () => { if (!S.prepDone[k]) sess.list.forEach(x => useUp(x.r.ing, x.n)); S.prepDone[k] = true; if (sess.list.some(x => getMeal(parse(k), 'supper') === x.r.id)) markCooked(parse(k), 'supper'); save(); toast('Cooking done! ' + sess.portions + ' meals ready.'); } });
 }
 
 // ---------------------------------------------------------------- timers
@@ -561,15 +735,16 @@ function settingsView() {
   <div class="card"><label class="f">Your name</label><input id="sName" value="${esc(s.name)}">
    <label class="f">Monthly food budget (K)</label><input id="sBudget" type="number" value="${s.foodBudget}">
    <label class="f">Cost of buying a meal / lunch at work (K)</label><input id="sOut" type="number" value="${s.outCost}"></div>
-  <div class="card"><h2>Meal prep</h2><label class="f">Prep days (cook ahead for the next days)</label><div class="chips">${dayChips('prepDays', s.prepDays, true)}</div>
-   <label class="f">Prep starts at</label><input id="sPrepTime" type="time" value="${s.prepTime}"></div>
+  <div class="card list"><div class="item" data-act="prefs2"><div class="emoji">🍛</div><div class="grow">My food<div class="small muted">Main foods, proteins, fridge, oven, people</div></div>›</div></div>
+  <div class="card"><h2>Cooking days</h2><label class="f">Cook extra on these evenings for the next days' lunch box and supper</label><div class="chips">${dayChips('prepDays', s.prepDays, true)}</div>
+   <label class="f">Start cooking at</label><input id="sPrepTime" type="time" value="${s.prepTime}"></div>
   <div class="card"><h2>Shopping</h2><label class="f">Big shop day</label><div class="chips">${dayChips('shopDay', s.shopDay, false)}</div>
    <label class="f">Shop reminder at</label><input id="sShopTime" type="time" value="${s.shopTime}">
-   <label class="f">Remind me to plan next week on</label><div class="chips">${dayChips('planDay', s.planDay, false)}</div><input id="sPlanTime" type="time" value="${s.planTime}" style="margin-top:6px"></div>
+   <label class="f">Remind me to look at next week's plan on</label><div class="chips">${dayChips('planDay', s.planDay, false)}</div><input id="sPlanTime" type="time" value="${s.planTime}" style="margin-top:6px"></div>
   <div class="card"><h2>Reminders on your phone</h2>
    <label class="f"><input type="checkbox" id="sRem" ${s.reminders ? 'checked' : ''} style="width:auto"> Send me reminders</label>
    <div class="row"><div class="grow"><label class="f">Start cooking supper</label><input id="sCook" type="time" value="${s.cookTime}"></div><div class="grow"><label class="f">Pack lunch box</label><input id="sPack" type="time" value="${s.packTime}"></div></div>
-   <label class="f">Night-before jobs (e.g. soak beans)</label><input id="sNight" type="time" value="${s.nightTime}">
+   <div class="row"><div class="grow"><label class="f">Night-before jobs</label><input id="sNight" type="time" value="${s.nightTime}"></div><div class="grow"><label class="f">Today's chores</label><input id="sChore" type="time" value="${s.choreTime}"></div></div>
    ${!notifOk ? `<button class="btn orange wide" style="margin-top:10px" data-act="askNotif">Allow notifications</button>` : ''}
    ${!exactOk ? `<div class="small muted" style="margin-top:10px">Reminders may come a few minutes late.</div><button class="btn alt wide" style="margin-top:6px" data-act="askExact">Make reminders arrive on time</button>` : ''}</div>
   <div class="card list"><div class="item" data-act="prices"><div class="emoji">🏷️</div><div class="grow">Prices<div class="small muted">Edit what things cost and where you buy them</div></div>›</div>
@@ -583,7 +758,7 @@ function readSettings() {
   if (!v('sName')) return;
   s.name = v('sName').value.trim() || 'Edward'; s.foodBudget = +v('sBudget').value || 0; s.outCost = +v('sOut').value || 0;
   s.prepTime = v('sPrepTime').value || '09:00'; s.shopTime = v('sShopTime').value || '08:00'; s.planTime = v('sPlanTime').value || '19:00';
-  s.reminders = v('sRem').checked; s.cookTime = v('sCook').value || '17:45'; s.packTime = v('sPack').value || '20:30'; s.nightTime = v('sNight').value || '20:00';
+  s.reminders = v('sRem').checked; s.cookTime = v('sCook').value || '17:45'; s.packTime = v('sPack').value || '20:30'; s.nightTime = v('sNight').value || '20:00'; s.choreTime = v('sChore').value || '18:30';
 }
 
 // ---------------------------------------------------------------- reminders
@@ -595,9 +770,9 @@ function syncReminders() {
     const t = today();
     for (let i = 0; i < 21; i++) {
       const d = addDays(t, i); const dk = key(d); const nx = addDays(d, 1);
-      if (d.getDay() === s.shopDay) { const sl = shopList(shopBase(d)); add(at(d, s.shopTime), '🛒 Shopping day', sl.buying.length ? sl.buying.length + ' items on your list, about ' + K(sl.total) + '. Open the list.' : 'Plan next week\'s meals first, then your list fills itself.', 'shop'); }
-      if (d.getDay() === s.planDay) add(at(d, s.planTime), '🗓️ Plan next week (2 minutes)', 'Tap "Fill my week" and change anything you don\'t feel like eating.', 'meals');
-      if (isPrepDay(d)) { const sess = prepSession(d); if (sess.portions && !S.prepDone[dk]) add(at(d, s.prepTime), '🍲 Meal prep: ' + sess.portions + ' meals, about ' + sess.mins + ' min', 'Just step 1: ' + (sess.list[0].r.first || sess.list[0].r.steps[0].t), 'prep:' + dk); }
+      if (d.getDay() === s.shopDay) { const sl = i < 7 ? shopList(i <= 1 ? 0 : 1) : null; add(at(d, s.shopTime), '🛒 Shopping day', sl ? sl.buying.length + ' things on your list, about ' + K(sl.total) + '.' : 'Your list is ready.', 'shop'); }
+      if (d.getDay() === s.planDay) add(at(d, s.planTime), '🗓️ Next week\'s meals are planned', 'Have a look and swap anything you don\'t feel like eating.', 'meals');
+      if (isPrepDay(d)) { const sess = prepSession(d); if (sess.portions && !S.prepDone[dk]) add(at(d, s.prepTime), '🍲 Cooking day: ' + sess.portions + ' meals, about ' + sess.mins + ' min', 'Just step 1: ' + (sess.list[0].r.first || sess.list[0].r.steps[0].t), 'prep:' + dk); }
       // night-before jobs for tomorrow
       const nights = new Set();
       if (isPrepDay(nx)) prepSession(nx).list.forEach(x => x.r.night && nights.add(x.r.night));
@@ -606,11 +781,12 @@ function syncReminders() {
       // supper
       const sup = getMeal(d, 'supper'); const sr = R(sup);
       if (sr && !fromPrep(d, 'supper') && !(S.cooked[dk] || {}).supper) add(at(d, s.cookTime), '🍳 Tonight: ' + sr.name, 'Start with: ' + (sr.first || sr.steps[0].t), 'cook:' + dk + ':supper');
-      else if (sr && fromPrep(d, 'supper')) add(at(d, s.cookTime), '🍽️ Supper is ready: ' + sr.name, 'It\'s from your meal prep. Just warm it up.', 'today');
+      else if (sr && fromPrep(d, 'supper')) add(at(d, s.cookTime), '🍽️ Supper is ready: ' + sr.name, 'You already cooked it. Heat it until steaming hot.', 'today');
       // lunch box for tomorrow
       const lb = getMeal(nx, 'lunch'); const lr = R(lb);
-      if (lr && nx.getDay() >= 1 && nx.getDay() <= 5) add(at(d, s.packTime), '🍱 Lunch box for tomorrow', fromPrep(nx, 'lunch') ? 'Pack ' + lr.name + ' from the fridge now.' : lr.name + ' needs cooking. Do it tonight or early tomorrow.', 'today');
+      if (lr && nx.getDay() >= 1 && nx.getDay() <= 5) add(at(d, s.packTime), '🍱 Lunch box for tomorrow', fromPrep(nx, 'lunch') ? 'Pack ' + lr.name + ' from the fridge now.' : s.fridge ? lr.name + ' takes ' + lr.mins + ' min. Cook it tonight and put it in the fridge.' : 'Make ' + lr.name + ' in the morning (' + lr.mins + ' min)' + (lr.dry ? '.' : ' and pack it hot in a food flask.'), 'today');
     }
+    for (let i = 0; i < 14; i++) { const d = addDays(t, i); const c = choresOn(d).filter(x => !x.time && !choreDoneOn(x, d)); if (c.length) add(at(d, s.choreTime), '🧹 ' + c.length + (c.length === 1 ? ' chore' : ' chores') + ' today, about ' + c.reduce((a, x) => a + x.mins, 0) + ' min', c.map(x => x.name).join(', '), 'chores'); }
     // chores
     for (const c of S.chores) if (c.time) for (let i = 0; i < 14; i++) { const d = addDays(t, i); if (c.days.includes(d.getDay()) && !(S.choreDone[key(d)] || {})[c.id]) add(at(d, c.time), c.emoji + ' ' + c.name, 'About ' + c.mins + ' min. Just start for 5 minutes.', 'chores'); }
   }
@@ -622,8 +798,10 @@ function syncReminders() {
 window.openRoute = function (route) {
   if (!route) return;
   if (route === 'timer') return;
+  if (S.settings.fridge === null) return;
   closeSheet(); closeOverlay();
-  if (route === 'shop') setTab('shop');
+  if (route.startsWith('video:')) { ui.mealView = 'recipes'; setTab('meals'); const l = linkIn(route); videoSheet(l); if (l) ACTIONS.getVideo(); }
+  else if (route === 'shop') setTab('shop');
   else if (route === 'meals') { ui.mealView = 'week'; setTab('meals'); }
   else if (route === 'chores') setTab('chores');
   else if (route.startsWith('prep:')) { setTab('today'); startPrep(route.slice(5)); }
@@ -632,12 +810,12 @@ window.openRoute = function (route) {
 };
 window.onBack = function () {
   if ($('#sheet').classList.contains('show')) { closeSheet(); return true; }
-  if ($('#overlay').classList.contains('show')) { if ($('#sName')) { readSettings(); save(); } closeOverlay(); render(); return true; }
+  if ($('#overlay').classList.contains('show')) { if (S.settings.fridge === null) return false; if ($('#sName')) { readSettings(); save(); } closeOverlay(); render(); return true; }
   if (ui.tab !== 'today') { setTab('today'); return true; }
   return false;
 };
 window.onBackupLoaded = function (text) {
-  try { const d = JSON.parse(text); if (!d.settings || !d.recipes) throw 0; S = d; load_fix(); save(); closeOverlay(); render(); toast('Backup restored.'); }
+  try { const d = JSON.parse(text); if (!d.settings || !d.recipes) throw 0; S = d; const f = fresh(); if ((S.v || 1) < 2) upgrade(f); load_fix(); if (S.settings.fridge === null) { save(); render(); setupView(); return; } save(); closeOverlay(); render(); toast('Backup restored.'); }
   catch (e) { toast('That file is not a Home Planner backup.'); }
 };
 function load_fix() { const f = fresh(); for (const k of Object.keys(f)) if (S[k] === undefined) S[k] = f[k]; }
@@ -666,13 +844,30 @@ const ACTIONS = {
   mealView: d => { ui.mealView = d.v; render(); },
   choreView: d => { ui.choreView = d.v; render(); },
   week: d => { ui.weekOff += +d.n; render(); },
-  shopWeek: d => { ui.shopOff += +d.n; render(); },
+  shopView: d => { ui.shopView = d.v; render(); window.scrollTo(0, 0); },
+  swap: d => { swapMeal(parse(d.d), d.s); render(); },
+  prefs: () => prefsSheet(),
+  prefs2: () => { readSettings(); save(); closeOverlay(); prefsSheet(); },
+  pref: d => { const a = S.settings[d.n]; const i = a.indexOf(d.v); if (i >= 0) { if (a.length > 1) a.splice(i, 1); else toast('Keep at least one.'); } else a.push(d.v); prefsSheet(); },
+  prefB: d => { S.settings[d.n] = !S.settings[d.n]; prefsSheet(); },
+  people: d => { S.settings.people = +d.v; prefsSheet(); },
+  savePrefs: () => { replan(); closeSheet(); render(); toast('Your new plan is ready.'); },
+  setFridge: d => { S.settings.fridge = d.v === '1'; autoChores(); replan(); closeOverlay(); render(); toast('Your meals, shopping list and chores are ready.'); },
+  spread: () => { autoChores(); save(); render(); toast('Chores spread over the week.'); },
+  addVideo: () => videoSheet(''),
+  getVideo: () => { const l = linkIn($('#vLink').value); if (!l) { $('#vMsg').textContent = 'That is not a YouTube or TikTok link.'; return; } wanted = l; $('#vMsg').textContent = 'Reading the video…'; if (A) call('fetchVideo', l, 'new'); else window.onVideo(JSON.stringify({ tag: 'new', error: 1 })); },
+  byHand: () => { const l = ui.link; closeSheet(); editRecipe(null); draft.video = l; drawEditor(); },
+  ingHave: d => { setHave(d.k, true, +d.qty); save(); render(); recipeSheet(d.id, true); },
+  ingNeed: d => { setHave(d.k, false, +d.qty); save(); render(); recipeSheet(d.id, true); toast(P(d.k).name + ' is on your shopping list.'); },
+  ingAll: d => { let n = 0; R(d.id).ing.forEach(i => { const q = i.q * S.settings.people; if (!hasIt(i.k, q)) { S.manual[i.k] = Math.max(S.manual[i.k] || 0, q); n++; } }); save(); render(); recipeSheet(d.id, true); toast(n ? n + ' things on your shopping list.' : 'You have everything.'); },
+  kit: d => { setHave(d.k, !hasIt(d.k)); save(); render(); },
+  dont: d => { setHave(d.k, false); save(); render(); toast('Back on the list.'); },
+  newIng2: () => ingredientSheet(false),
   goPlan: () => { ui.mealView = 'week'; setTab('meals'); },
   fill: () => fillWeek(),
-  clearWeek: () => { if (!confirm('Clear all meals this week?')) return; const ws = addDays(weekStart(today()), 7 * ui.weekOff); for (let i = 0; i < 7; i++) delete S.plan[key(addDays(ws, i))]; save(); render(); },
-  copyWeek: () => { const ws = addDays(weekStart(today()), 7 * ui.weekOff); let n = 0; for (let i = 0; i < 7; i++) { const d = addDays(ws, i), p = S.plan[key(addDays(d, -7))]; if (p) for (const s of SLOTS) if (p[s] && !getMeal(d, s)) { setMeal(d, s, p[s]); n++; } } render(); toast(n ? 'Copied ' + n + ' meals from last week.' : 'Nothing to copy.'); },
+  clearWeek: () => { if (!confirm('Clear all meals this week?')) return; const ws = addDays(weekStart(today()), 7 * ui.weekOff); S.cleared[key(ws)] = 1; for (let i = 0; i < 7; i++) delete S.plan[key(addDays(ws, i))]; save(); render(); },
   pick: d => pickSheet(d.d, d.s),
-  setMeal: d => { setMeal(parse(d.d), d.s, d.id); closeSheet(); render(); },
+  setMeal: d => { const x = parse(d.d), r = R(d.id), c = r && r.prep && S.settings.fridge ? sessionDay(x, d.s) : null; setMeal(x, d.s, d.id, { mine: true, fresh: !(c && c >= today() && !S.prepDone[key(c)]) }); closeSheet(); render(); },
   ate: d => { const c = (S.cooked[d.d] || {})[d.s]; markCooked(parse(d.d), d.s, !c); render(); if (!c) toast('Ticked. 🔥'); },
   cook: d => cookRecipe(d.id, d.d, d.s),
   prep: d => startPrep(d.k),
@@ -718,23 +913,22 @@ const ACTIONS = {
     S.prices[k] = { name, unit: $('#niUnit').value, pack: +$('#niPack').value || 1, packName: $('#niPackName').value.trim() || 'each', price: +$('#niPrice').value || 0, shop: $('#niShop').value, staple: $('#niStaple').checked };
     save(); closeSheet();
     if (d.from === '1' && draft) { const bad = draft.ing.findIndex(i => i.k === '__new'); if (bad >= 0) draft.ing[bad].k = k; else draft.ing.push({ k, q: 1 }); drawEditor(); }
-    else priceBook();
+    else if ($('#overlay').classList.contains('show')) priceBook(); else render();
   },
-  tick: d => { const st = shopState(shopWeek(ui.shopOff)); st.checked[d.k] = !st.checked[d.k]; save(); render(); },
-  have: d => { const st = shopState(shopWeek(ui.shopOff)); const p = P(d.k); if (p.staple) st.need[d.k] = false; else st.have[d.k] = !st.have[d.k]; save(); render(); },
-  need: d => { const st = shopState(shopWeek(ui.shopOff)); st.need[d.k] = true; save(); render(); },
-  addX: () => { const n = $('#xname').value.trim(); if (!n) return; shopState(shopWeek(ui.shopOff)).extras.push({ id: uid(), name: n, price: +$('#xprice').value || 0, done: false }); save(); render(); },
-  tickX: d => { const e = shopState(shopWeek(ui.shopOff)).extras.find(x => x.id === d.id); e.done = !e.done; save(); render(); },
-  delX: d => { const st = shopState(shopWeek(ui.shopOff)); st.extras = st.extras.filter(x => x.id !== d.id); save(); render(); },
+  tick: d => { const p = P(d.k); if (S.bought[d.k]) { S.kitchen[d.k] = Math.max(0, (S.kitchen[d.k] || 0) - S.bought[d.k] * p.pack); delete S.bought[d.k]; } else { const i = shopList(0).items.find(x => x.k === d.k); S.bought[d.k] = i.packs; S.kitchen[d.k] = (S.kitchen[d.k] || 0) + i.packs * p.pack; } save(); render(); },
+  have: d => { setHave(d.k, true); save(); render(); toast('Got it. ' + P(d.k).name + ' is in your kitchen.'); },
+  addX: () => { const n = $('#xname').value.trim(); if (!n) return; S.extras.push({ id: uid(), name: n, price: +$('#xprice').value || 0, done: false }); save(); render(); },
+  tickX: d => { const e = S.extras.find(x => x.id === d.id); e.done = !e.done; save(); render(); },
+  delX: d => { S.extras = S.extras.filter(x => x.id !== d.id); save(); render(); },
   shareList: () => { const t = shareText(); if (A) call('share', t); else { navigator.clipboard && navigator.clipboard.writeText(t); toast('List copied.'); } },
   doneShop: () => {
-    const sl = shopList(shopWeek(ui.shopOff));
+    const sl = shopList(0);
     sheet(`<h3>How much did you pay?</h3><div class="muted small">This goes into your food money for the month.</div>
       <label class="f">Total paid (K)</label><input id="dsAmt" type="number" inputmode="numeric" value="${Math.round(sl.ticked || sl.total)}">
       <label class="f">Where</label><select id="dsWhere"><option>Chipiku</option><option>Sana</option><option>Small shop</option><option>Market</option><option>Other</option></select>
       <button class="btn wide" style="margin-top:12px" data-act="saveShop">Save</button>`);
   },
-  saveShop: () => { const amt = +$('#dsAmt').value || 0; if (amt > 0) S.spends.push({ id: uid(), date: key(today()), amount: amt, where: $('#dsWhere').value, note: 'Weekly shop' }); save(); closeSheet(); toast('Saved ' + K(amt) + ' to food money.'); render(); },
+  saveShop: () => { const amt = +$('#dsAmt').value || 0; if (amt > 0) S.spends.push({ id: uid(), date: key(today()), amount: amt, where: $('#dsWhere').value, note: 'Weekly shop' }); S.bought = {}; S.manual = {}; S.extras = S.extras.filter(e => !e.done); save(); closeSheet(); toast('Saved ' + K(amt) + ' to food money.'); render(); },
   addSpend: () => { const amt = +$('#spAmt').value || 0; if (!amt) { toast('Type the amount.'); return; } S.spends.push({ id: uid(), date: key(today()), amount: amt, where: $('#spWhere').value, note: $('#spNote').value.trim() }); save(); render(); toast('Added.'); },
   delSpend: d => { S.spends = S.spends.filter(s => s.id !== d.id); save(); render(); },
   exportCsv: () => { const rows = [['Date', 'Where', 'Note', 'Amount (MWK)']].concat(S.spends.slice().sort((a, b) => a.date.localeCompare(b.date)).map(s => [s.date, s.where, s.note || '', s.amount])); const csv = rows.map(r => r.map(x => '"' + String(x).replace(/"/g, '""') + '"').join(',')).join('\n'); if (A) call('saveFile', csv, 'food-spending.csv', 'text/csv'); else { navigator.clipboard && navigator.clipboard.writeText(csv); toast('Copied as CSV.'); } },
@@ -743,14 +937,14 @@ const ACTIONS = {
   saveChore: d => {
     const name = $('#cName').value.trim(); if (!name) { toast('Type a name.'); return; }
     const days = [...document.querySelectorAll('#cDays .chip.on')].map(x => +x.dataset.i); if (!days.length) { toast('Pick at least one day.'); return; }
-    const c = { id: d.id || 'c' + uid(), name, emoji: $('#cEmoji').value.trim() || '🧽', days, mins: +$('#cMins').value || 10, time: $('#cTime').value };
+    const c = { id: d.id || 'c' + uid(), name, emoji: $('#cEmoji').value.trim() || '🧽', days, mins: +$('#cMins').value || 10, time: $('#cTime').value, mine: true, since: key(today()) };
     const i = S.chores.findIndex(x => x.id === c.id); if (i >= 0) S.chores[i] = c; else S.chores.push(c);
     save(); closeSheet(); render();
   },
   delChore: d => { S.chores = S.chores.filter(c => c.id !== d.id); save(); closeSheet(); render(); },
   setDay: (d) => {
     readSettings(); const s = S.settings; const i = +d.i;
-    if (d.multi === '1') { const a = s[d.name]; const j = a.indexOf(i); if (j >= 0) a.splice(j, 1); else a.push(i); a.sort(); } else s[d.name] = i;
+    if (d.multi === '1') { const a = s[d.name]; const j = a.indexOf(i); if (j >= 0) a.splice(j, 1); else a.push(i); a.sort(); autoChores(); wipe(today(), addDays(today(), 28)); } else s[d.name] = i;
     save(); settingsView();
   },
   askNotif: () => call('askNotif'),
@@ -758,11 +952,13 @@ const ACTIONS = {
   backup: () => { readSettings(); save(); const f = 'home-planner-backup-' + key(today()) + '.json'; if (A) call('saveFile', JSON.stringify(S), f, 'application/json'); else { const b = new Blob([JSON.stringify(S)], { type: 'application/json' }); const u = URL.createObjectURL(b); const l = document.createElement('a'); l.href = u; l.download = f; l.click(); } },
   restore: () => { if (A) call('loadBackup'); else toast('Restore works in the phone app.'); },
   update: () => call('checkUpdates'),
-  reset: () => { if (!confirm('Delete all your plans, prices, spending and chores and start fresh?')) return; S = fresh(); save(); closeOverlay(); render(); toast('Started fresh.'); }
+  reset: () => { if (!confirm('Delete all your plans, prices, spending and chores and start fresh?')) return; S = fresh(); autoChores(); save(); closeOverlay(); render(); setupView(); }
 };
 
 // ---------------------------------------------------------------- start
 load();
+if (S.settings.fridge === null) autoChores();
 render();
 save();
+if (S.settings.fridge === null) setupView();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#overlay').classList.contains('show')) render(); });
