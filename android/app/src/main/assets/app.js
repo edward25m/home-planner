@@ -57,7 +57,7 @@ function fresh() {
     prices: JSON.parse(JSON.stringify(DEFAULT_PRICES)),
     recipes,
     plan: {}, cooked: {}, prepDone: {},
-    kitchen: {}, bought: {}, manual: {}, extras: [], used: {}, cleared: {},
+    kitchen: {}, bought: {}, manual: {}, extras: [], used: {}, cleared: {}, tasks: [], ticks: {},
     spends: [],
     chores: JSON.parse(JSON.stringify(DEFAULT_CHORES)),
     choreDone: {}
@@ -93,7 +93,7 @@ function save() {
   saveTimer = setTimeout(() => {
     const json = JSON.stringify(S);
     if (A) call('saveState', json); else localStorage.setItem(STORE, json);
-    syncReminders();
+    syncReminders(); syncWidget();
   }, 250);
 }
 
@@ -305,38 +305,99 @@ function dayPlan(d) {
   const chores = key(d) === key(today()) ? choresToday() : choresOn(d);
   const fit = (from, n) => { let a = from; for (let again = true; again;) { again = false; for (const o of out) if (o.b > o.a && a < o.b && a + n > o.a) { a = o.b; again = true; } } return a; };
   chores.filter(c => c.time).forEach(c => put(mm(c.time), c.mins, { type: 'chore', c }));
+  const tasks = tasksOn(d); tasks.filter(x => x.time && x.date === dk).forEach(x => put(mm(x.time), x.mins, { type: 'task', x }));
   chores.filter(c => !c.time && c.id === 'dishes').forEach(c => put(fit(free, c.mins), c.mins, { type: 'chore', c }));
   chores.filter(c => !c.time && c.id !== 'dishes').sort((a, b) => (work ? a.mins - b.mins : b.mins - a.mins)).forEach(c => put(fit(work ? free : mm(s.choreStart), c.mins), c.mins, { type: 'chore', c }));
+  tasks.filter(x => !x.time || x.date !== dk).forEach(x => put(fit(work ? free : mm(s.choreStart), x.mins), x.mins, { type: 'task', x }));
   if (nl && isWork(nx) && lunchWhen(nx) === 'packed') put(fit(Math.max(mm(s.packTime), free), 5), 5, { type: 'pack', emoji: '🍱', text: "Pack tomorrow's lunch box: " + nl.name, rid: nl.id });
   const nights = nightJobs(d); if (nights.length) put(mm(s.nightTime), 0, { type: 'night', emoji: '🌙', text: nights.join(' ') });
   return out.sort((x, y) => x.a - y.a || x.b - y.b);
 }
 function nightJobs(d) {
   const nx = addDays(d, 1), n = new Set(); if (isPrepDay(nx)) prepSession(nx).list.forEach(x => x.r.night && n.add(x.r.night));
-  for (const sl of SLOTS) { const r = R(getMeal(nx, sl)); if (r && r.night && !covered(nx, sl)) n.add(r.night); } return [...n];
+  for (const sl of SLOTS) { const r = R(getMeal(nx, sl)); if (r && r.night && !covered(nx, sl) && !(sl === 'lunch' && lunchWhen(nx) === 'night')) n.add(r.night); } return [...n];
 }
 const choreAt = (d, id) => { const o = dayPlan(d).find(x => x.type === 'chore' && x.c.id === id); return o ? clock(o.a) : ''; };
+// One-off things you add yourself. Unfinished ones move to today.
+function tasksOn(d) { const dk = key(d), tk = key(today()); return S.tasks.filter(x => x.date === dk ? !(dk < tk && !x.done) : dk === tk && x.date < dk && (!x.done || x.done === dk)); }
+const uidOf = o => o.type === 'meal' ? 'meal:' + o.slot : o.type === 'chore' ? 'chore:' + o.c.id : o.type === 'task' ? 'task:' + o.x.id : o.type === 'make' && !o.slot ? 'makenight' : o.type;
+const KEEP = ['chore', 'task', 'shop', 'cook', 'pack', 'night']; // still worth doing when late
+function isDone(d, o) {
+  const dk = key(d);
+  if (o.type === 'meal') return !!(S.cooked[dk] || {})[o.slot];
+  if (o.type === 'chore') return choreDoneOn(o.c, d);
+  if (o.type === 'task') return !!o.x.done;
+  if (o.type === 'cook') return !!S.prepDone[dk];
+  return !!(S.ticks[dk] || {})[uidOf(o)];
+}
+// The one place that marks anything as done, from the app or from the widget.
+function setDone(dk, u, v) {
+  const [type, id] = [u.split(':')[0], u.split(':').slice(1).join(':')];
+  if (type === 'meal') markCooked(parse(dk), id, v);
+  else if (type === 'chore') { S.choreDone[dk] = S.choreDone[dk] || {}; S.choreDone[dk][id] = v; }
+  else if (type === 'task') { const x = S.tasks.find(t => t.id === id); if (x) x.done = v ? dk : ''; }
+  else if (type === 'cook') { if (v) finishPrep(dk); else unPrep(dk); }
+  else { S.ticks[dk] = S.ticks[dk] || {}; S.ticks[dk][type] = v; }
+  save();
+}
+// Everything shown about one line of the day, used by the Today page and the widget.
+function describe(d, o) {
+  const range = o.b > o.a + 2 ? clock(o.a) + ' to ' + clock(o.b) : '';
+  if (o.type === 'meal') { const r = R(o.id); return { name: r ? r.name : mealName(o.id), emoji: r ? r.emoji : '🍽️', r, sub: slotLabel(o.slot, d) + ({ cook: ` · start cooking, ${r ? r.mins : 0} min`, heat: ' · already cooked, just heat it', fresh: ' · eat, straight from the pot', 'at work': ' · eat at work', made: ' · already baked' }[o.note] || '') }; }
+  if (o.type === 'chore') return { name: o.c.name, emoji: o.c.emoji, sub: 'Chore · ' + range + (o.c.late ? ' · missed on ' + o.c.late : '') };
+  if (o.type === 'task') return { name: o.x.name, emoji: o.x.emoji, sub: 'Task · ' + range + (o.x.date < key(d) ? ' · from ' + nice(parse(o.x.date)) : '') };
+  if (o.type === 'shop') { const off = dayDiff(today(), d); const sl = off >= 0 && off <= 7 ? shopList(off <= 1 ? 0 : 1) : null; return { name: o.text, emoji: o.emoji, sub: sl ? sl.buying.length + ' things, about ' + K(sl.total) : range }; }
+  return { name: o.text, emoji: o.emoji, sub: o.type === 'leave' ? o.sub : o.type === 'pack' ? 'From the fridge' : o.type === 'night' ? 'For tomorrow' : range };
+}
+const nowMins = () => new Date().getHours() * 60 + new Date().getMinutes();
+function vRow(d, o) {
+  const dk = key(d), isT = dk === key(today()), now = nowMins(), x = describe(d, o), done = isDone(d, o), u = uidOf(o);
+  const open = x.r ? `data-act="recipe" data-id="${x.r.id}"` : o.rid ? `data-act="recipe" data-id="${o.rid}"` : o.type === 'shop' ? 'data-tab="shop"' : o.type === 'task' ? `data-act="task" data-id="${o.x.id}"` : o.type === 'chore' ? (isT && !done ? `data-act="choreTimer" data-id="${o.c.id}"` : `data-act="editChore" data-id="${o.c.id}"`) : o.type === 'cook' && isT && !done ? `data-act="prep" data-k="${dk}"` : '';
+  const late = isT && !done && KEEP.includes(o.type) && o.b < now;
+  return `<div class="tl ${done ? 'done' : ''} ${isT && !done && o.b > o.a && now >= o.a && now < o.b ? 'now' : ''}"><div class="tm ${late ? 'late' : ''}">${clock(o.a)}</div>${x.r ? pic(x.r) : `<div class="tic">${esc(x.emoji)}</div>`}<div class="grow" ${open}><div class="nm">${esc(x.name)}</div><div class="small muted">${late ? '<b class="late">Late</b> · ' : ''}${esc(x.sub)}</div></div>${isT && o.type !== 'leave' && o.id !== 'skip' ? `<button class="check ${done ? 'on' : ''}" data-act="done" data-d="${dk}" data-u="${esc(u)}" aria-label="Done">${done ? '✓' : ''}</button>` : ''}</div>`;
+}
 function vTimeline(d) {
-  const dk = key(d), isT = dk === key(today()), items = dayPlan(d); const now = new Date().getHours() * 60 + new Date().getMinutes();
-  if (!items.length) return '<div class="card empty-state">Nothing planned for this day.</div>';
-  return `<div class="card">` + items.map(o => {
-    let icon = `<div class="tic">${o.emoji || ''}</div>`, name = o.text, sub = '', done = false, btn = '', open = o.rid ? `data-act="recipe" data-id="${o.rid}"` : '';
-    const range = o.b > o.a + 2 ? clock(o.a) + ' to ' + clock(o.b) : '';
-    if (o.type === 'meal') {
-      const r = R(o.id); done = !!(S.cooked[dk] || {})[o.slot]; name = r ? r.name : mealName(o.id); if (r) { icon = pic(r); open = `data-act="recipe" data-id="${r.id}"`; }
-      sub = slotLabel(o.slot, d) + ({ cook: ` · start cooking, ${r ? r.mins : 0} min`, heat: ' · already cooked, just heat it', fresh: ' · eat, straight from the pot', 'at work': ' · eat at work', made: ' · already baked' }[o.note] || '');
-      if (isT && o.id !== 'skip') btn = `<button class="check ${done ? 'on' : ''}" data-act="ate" data-d="${dk}" data-s="${o.slot}" aria-label="Done">${done ? '✓' : ''}</button>`;
-    } else if (o.type === 'chore') {
-      icon = `<div class="tic">${esc(o.c.emoji)}</div>`; name = o.c.name; done = choreDoneOn(o.c, d); sub = range + (o.c.late ? ' · missed on ' + o.c.late : ''); open = done || !isT ? '' : `data-act="choreTimer" data-id="${o.c.id}"`;
-      if (isT) btn = `<button class="check ${done ? 'on' : ''}" data-act="chore" data-id="${o.c.id}" data-d="${dk}" aria-label="Done">${done ? '✓' : ''}</button>`;
-    } else if (o.type === 'cook') { done = !!S.prepDone[dk]; sub = range + (done ? ' · done' : ''); if (isT && !done) btn = `<button class="btn sm" data-act="prep" data-k="${dk}">Start</button>`; }
-    else if (o.type === 'shop') { const off = dayDiff(today(), d); const sl = off <= 7 ? shopList(off <= 1 ? 0 : 1) : null; sub = sl ? sl.buying.length + ' things, about ' + K(sl.total) : range; open = 'data-tab="shop"'; }
-    else if (o.type === 'make') { sub = range; if (isT && o.slot) btn = `<button class="btn sm" data-act="cookOnly" data-id="${o.rid}">Start</button>`; }
-    else if (o.type === 'leave') sub = o.sub;
-    else if (o.type === 'pack') sub = 'From the fridge';
-    else sub = 'For tomorrow';
-    return `<div class="tl ${done ? 'done' : ''} ${isT && !done && o.b > o.a && now >= o.a && now < o.b ? 'now' : ''}"><div class="tm">${clock(o.a)}</div>${icon}<div class="grow" ${open}><div class="nm">${esc(name)}</div><div class="small muted">${esc(sub)}</div></div>${btn}</div>`;
-  }).join('') + `</div>`;
+  const items = dayPlan(d); if (!items.length) return '<div class="card empty-state">Nothing planned for this day.</div>';
+  if (key(d) !== key(today())) return `<div class="card">${items.map(o => vRow(d, o)).join('')}</div>`;
+  // Finished things and meals that have passed fold away, so the list starts at now
+  const now = nowMins(); const past = o => isDone(d, o) || (!KEEP.includes(o.type) && Math.max(o.b, o.a + 60) < now);
+  const gone = items.filter(past), left = items.filter(o => !past(o));
+  return `<div class="card">${gone.length ? `<button class="btn ghost sm wide" data-act="early">${ui.early ? 'Hide' : 'Show'} finished and earlier (${gone.length})</button>${ui.early ? gone.map(o => vRow(d, o)).join('') : ''}` : ''}${left.map(o => vRow(d, o)).join('') || '<div class="empty-state">All done for today 🎉</div>'}</div>`;
+}
+// The single thing to do now: what is running, else what comes next, else what is late.
+function rightNow() {
+  const t = today(), now = nowMins(); const l = dayPlan(t).filter(o => o.type !== 'leave' && o.id !== 'skip' && !isDone(t, o));
+  return l.find(o => o.a <= now && now < Math.max(o.b, o.a + 30)) || l.find(o => o.a > now) || l.find(o => KEEP.includes(o.type)) || null;
+}
+function vNow() {
+  const t = today(), dk = key(t), o = rightNow(); if (!o) return '';
+  const x = describe(t, o), now = nowMins(), r = x.r || R(o.rid); const wait = o.a - now;
+  const when = wait > 0 ? (wait < 60 ? `IN ${wait} MIN` : 'NEXT') + ' · ' + clock(o.a) : now < Math.max(o.b, o.a + 30) ? 'NOW · ' + clock(o.a) : 'STILL TO DO · ' + clock(o.a);
+  const done = `<button class="btn wide" data-act="done" data-d="${dk}" data-u="${esc(uidOf(o))}">✓ Done</button>`;
+  let sub = x.sub, btn = done;
+  if (o.type === 'meal' && o.note === 'cook') { sub = 'First tiny step: ' + (r.first || r.steps[0].t); btn = `<button class="btn wide" data-act="cook" data-id="${r.id}" data-d="${dk}" data-s="${o.slot}">▶ Just do step 1</button>`; }
+  else if (o.type === 'cook') { sub = 'You only have to do step 1.'; btn = `<button class="btn wide" data-act="prep" data-k="${dk}">▶ Start cooking</button>`; }
+  else if (o.type === 'make' && o.slot) btn = `<button class="btn wide" data-act="cookOnly" data-id="${o.rid}">▶ Start</button>`;
+  else if (o.type === 'chore') btn = `<button class="btn wide" data-act="choreTimer" data-id="${o.c.id}">▶ Just do 5 minutes</button>`;
+  else if (o.type === 'shop') btn = `<button class="btn wide" data-tab="shop">Open my list</button>`;
+  return `<div class="card hero"><div class="row">${r ? `<div data-act="recipe" data-id="${r.id}">${pic(r)}</div>` : `<div style="font-size:34px">${esc(x.emoji)}</div>`}<div class="grow"><div class="small muted">${when}</div><div class="big">${esc(x.name)}</div></div></div><div class="small muted" style="margin:8px 0 10px">${esc(sub)}</div>${btn}</div>`;
+}
+// ---------------------------------------------------------------- home screen widget
+function syncWidget() {
+  if (!A || S.settings.fridge === null) return; const out = [];
+  for (let i = 0; i < 14; i++) { const d = addDays(today(), i), dk = key(d); for (const o of dayPlan(d)) { if (o.id === 'skip') continue; const x = describe(d, o); out.push({ d: dk, u: uidOf(o), at: at(d, clock(o.a)).getTime(), end: at(d, clock(Math.max(o.b, o.a))).getTime(), t: clock(o.a), n: x.emoji + ' ' + x.name, s: x.sub, k: KEEP.includes(o.type), c: o.type !== 'leave', done: isDone(d, o) }); } }
+  call('widget', JSON.stringify(out));
+}
+// Things ticked on the widget while the app was closed
+function takeTicks() { let l; try { l = JSON.parse(call('takeTicks') || '[]'); } catch (e) { return; } l.forEach(x => setDone(x.d, x.u, x.v)); }
+function taskSheet(id) {
+  const x = S.tasks.find(t => t.id === id) || { id: '', name: '', emoji: '📌', date: ui.day || key(today()), time: '', mins: 30 };
+  sheet(`<h3>${id ? 'Edit task' : 'Add to my day'}</h3>
+   <div class="row"><input id="tEmoji" value="${esc(x.emoji)}" style="width:64px;text-align:center;font-size:22px"><input id="tName" value="${esc(x.name)}" placeholder="e.g. Study, church, call mum"></div>
+   <label class="f">Day</label><input id="tDate" type="date" value="${x.date}">
+   <div class="row"><div class="grow"><label class="f">Start time (empty: app picks)</label><input id="tTime" type="time" value="${x.time}"></div><div class="grow"><label class="f">Minutes</label><input id="tMins" type="number" inputmode="numeric" value="${x.mins}"></div></div>
+   <button class="btn wide" style="margin-top:14px" data-act="saveTask" data-id="${x.id}">Save</button>
+   ${id ? `<button class="btn danger wide" data-act="delTask" data-id="${id}">Delete task</button>` : `<button class="btn ghost wide" data-act="editChore">It repeats every week</button>`}`);
 }
 // ---------------------------------------------------------------- UI state
 const ui = { tab: 'today', day: '', mealView: 'week', weekOff: 0, shopView: 'now', recipeQ: '', choreView: 'today' };
@@ -351,12 +412,6 @@ function render() {
 }
 
 // ---------------------------------------------------------------- TODAY
-function nextUp() {
-  const t = today(), now = new Date(); const h = now.getHours() + now.getMinutes() / 60;
-  const order = h < 10 ? ['breakfast', 'lunch', 'supper'] : h < 14 ? ['lunch', 'supper'] : h < 22 ? ['supper'] : [];
-  for (const s of order) { const id = getMeal(t, s); if (R(id) && !(S.cooked[key(t)] || {})[s]) return { d: t, slot: s, id }; }
-  return null;
-}
 const choreDoneOn = (c, d) => !!(S.choreDone[key(d)] || {})[c.id];
 // Weekly chores you missed in the last 3 days come back today.
 function choresToday() {
@@ -385,38 +440,14 @@ function vToday() {
   h += `<div class="days">${Array.from({ length: 14 }, (_, i) => { const d = addDays(t, i), k = key(d); return `<button class="${(ui.day || key(t)) === k ? 'on' : ''}" data-act="day" data-k="${k}"><small>${i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : DAYS[d.getDay()]}</small><b>${d.getDate()}</b></button>`; }).join('')}</div>`;
   if (ui.day) {
     const d = parse(ui.day);
-    return h + `<div class="section-t">${DAYS_LONG[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}${isPrepDay(d) ? ' · cooking day' : ''}</div>` + vTimeline(d) + `<button class="btn alt wide" data-act="dayMeals" data-k="${ui.day}">Change these meals</button>`;
+    return h + `<div class="section-t">${DAYS_LONG[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}${isPrepDay(d) ? ' · cooking day' : ''}</div>` + vTimeline(d) + `<button class="btn alt wide" data-act="task">+ Add to this day</button><button class="btn ghost wide" data-act="dayMeals" data-k="${ui.day}">Change these meals</button>`;
   }
 
-  // Prep day hero
-  if (isPrepDay(t)) {
-    const sess = prepSession(t);
-    if (sess.portions && !S.prepDone[key(t)]) {
-      h += `<div class="card hero"><div class="small muted">COOKING DAY · START AT ${S.settings.prepTime}</div><div class="big" style="margin:4px 0">Cook ${sess.portions} meals in about ${sess.mins} min</div>
-      <div class="small muted" style="margin-bottom:10px">${sess.list.map(x => `<div class="row" style="margin:6px 0" data-act="recipe" data-id="${x.r.id}">${pic(x.r)}<div>${esc(x.r.name)} ×${x.n}</div></div>`).join('')}</div>
-      <button class="btn wide" data-act="prep" data-k="${key(t)}">▶ Start cooking</button>
-      <div class="small muted" style="margin-top:8px">You only have to do step 1. Most people keep going once they start.</div></div>`;
-    } else if (S.prepDone[key(t)]) {
-      h += `<div class="card"><span class="pill ok">✓ Cooking done</span> <span class="muted small">Nice work. Your food is ready for the next days.</span></div>`;
-    }
-  }
-
-  // Next thing to cook
-  const nu = nextUp();
-  if (nu) {
-    const r = R(nu.id); const cov = covered(nu.d, nu.slot);
-    const ready = isReady(nu.d, nu.slot); const r1 = cov && !ready;
-    h += `<div class="card ${isPrepDay(t) && !S.prepDone[key(t)] ? '' : 'hero'}"><div class="small muted">NEXT UP · ${slotLabel(nu.slot, t).toUpperCase()}${(x => x ? ' · ' + ({ cook: 'START AT ', heat: 'HEAT AT ' }[x.note] || '') + clock(x.a) : '')(dayPlan(t).find(x => x.type === 'meal' && x.slot === nu.slot))}</div>
-      ${`<div data-act="recipe" data-id="${r.id}">${pic(r, 1)}</div>`}<div class="big" style="margin:8px 0 4px">${esc(r.name)}</div>`;
-    if (ready) h += `<div class="small muted" style="margin-bottom:10px">Already cooked. Heat it until steaming hot.</div>
-      <button class="btn wide" data-act="ate" data-d="${key(t)}" data-s="${nu.slot}">✓ Warmed up and eaten</button>`;
-    else h += `<div class="small muted" style="margin-bottom:10px">First tiny step: ${esc(r.first || r.steps[0].t)}</div>
-      <button class="btn wide" data-act="cook" data-id="${r.id}" data-d="${key(t)}" data-s="${nu.slot}">▶ Just do step 1</button>`;
-    h += `</div>`;
-  }
-
-  h += `<div class="section-t">Your day</div>` + vTimeline(t);
+  const items = dayPlan(t).filter(o => o.type !== 'leave' && o.id !== 'skip'); const dn = items.filter(o => isDone(t, o)).length;
+  h += vNow() + `<div class="row" style="margin:14px 6px 0"><div class="grow small muted"><b>${dn} of ${items.length}</b> done today</div></div><div class="bar"><i style="width:${items.length ? Math.round(dn / items.length * 100) : 0}%"></i></div>` + vTimeline(t);
   if (!SLOTS.some(x => getMeal(t, x))) h += `<div class="tip">No meals planned. You cleared this week. Go to <b>Meals</b> and tap <b>New plan</b>.</div>`;
+  h += `<button class="btn alt wide" data-act="task">+ Add to my day</button>`;
+  if (call('canPin') && !S.settings.pinHidden) h += `<div class="card"><div class="row"><div class="grow"><b>See your day on the home screen</b><div class="small muted">Add the widget and tick things off without opening the app.</div></div></div><div class="row" style="margin-top:10px"><button class="btn grow" data-act="pin">Add widget</button><button class="btn ghost" data-act="hidePin">Not now</button></div></div>`;
 
   // Just 5 minutes
   h += `<div class="card"><h2>Can't get started?</h2><div class="muted small" style="margin-bottom:10px">Set a 5-minute timer and do anything small: wash 3 dishes, chop 1 onion, wipe the counter. Stop after 5 minutes if you want.</div>
@@ -741,11 +772,19 @@ function cookRecipe(id, dk, slot) {
     onFinish: () => { if (dk) markCooked(parse(dk), slot); else { const s = SLOTS.find(x => getMeal(today(), x) === id && !(S.cooked[key(today())] || {})[x]); if (s) markCooked(today(), s); else { useUp(r.ing, n); save(); } } toast('Well done! Your kitchen list is updated.'); }
   });
 }
+function finishPrep(k) {
+  if (S.prepDone[k]) return; S.prepDone[k] = true; const sess = prepSession(parse(k));
+  sess.list.forEach(x => useUp(x.r.ing, x.n)); save();
+}
+function unPrep(k) {
+  if (!S.prepDone[k]) return; const sess = prepSession(parse(k)); delete S.prepDone[k];
+  sess.list.forEach(x => x.r.ing.forEach(i => { S.kitchen[i.k] = (S.kitchen[i.k] || 0) + i.q * x.n * S.settings.people; })); save();
+}
 function startPrep(k) {
   const sess = prepSession(parse(k));
   if (!sess.portions) { toast('Nothing to cook ahead today.'); return; }
   const first = sess.list[0].r.first;
-  startCook('🍲 Cooking day', prepSteps(sess), { tiny: first, onFinish: () => { if (!S.prepDone[k]) sess.list.forEach(x => useUp(x.r.ing, x.n)); S.prepDone[k] = true; if (sess.list.some(x => getMeal(parse(k), 'supper') === x.r.id)) markCooked(parse(k), 'supper'); save(); toast('Cooking done! ' + sess.portions + ' meals ready.'); } });
+  startCook('🍲 Cooking day', prepSteps(sess), { tiny: first, onFinish: () => { finishPrep(k); toast('Cooking done! ' + sess.portions + ' meals ready.'); } });
 }
 
 // ---------------------------------------------------------------- timers
@@ -788,6 +827,7 @@ function settingsView() {
   <div class="card list"><div class="item" data-act="prefs2"><div class="emoji">🍛</div><div class="grow">My food<div class="small muted">Main foods, proteins, fridge, oven, people</div></div>›</div></div>
   <div class="card"><h2>Cooking days</h2><label class="f">Cook extra on these evenings for the next days' lunch box and supper</label><div class="chips">${dayChips('prepDays', s.prepDays, true)}</div>
    <label class="f">Start cooking at</label><input id="sPrepTime" type="time" value="${s.prepTime}"></div>
+  ${call('canPin') ? `<div class="card list"><div class="item" data-act="pin"><div class="emoji">📱</div><div class="grow">Home screen widget<div class="small muted">Your day, with ticks, on the home screen</div></div>›</div></div>` : ''}
   <div class="card"><h2>Meal times</h2><div class="small muted">Start times are worked out backwards from these. On work days, breakfast is ready 20 minutes before you leave.</div>
    <div class="row"><div class="grow"><label class="f">Leave for work</label><input id="sEB" type="time" value="${s.leave}"></div><div class="grow"><label class="f">Breakfast, weekend</label><input id="sEBW" type="time" value="${s.eatBW}"></div></div>
    <div class="row"><div class="grow"><label class="f">Lunch, weekend</label><input id="sELW" type="time" value="${s.eatLW}"></div><div class="grow"><label class="f">Weekend baking</label><input id="sBake" type="time" value="${s.bakeTime}"></div></div></div>
@@ -818,7 +858,7 @@ function readSettings() {
 function syncReminders() {
   if (!A) return;
   const out = []; const now = Date.now(); const s = S.settings;
-  const add = (when, title, text, route) => { if (when.getTime() > now + 30000) out.push({ id: hashId(title + when.getTime()), at: when.getTime(), title, text, route }); };
+  const add = (when, title, text, route, key) => { if (when.getTime() > now + 30000) out.push({ id: hashId(title + when.getTime()), at: when.getTime(), title, text, route, key: key || '' }); };
   if (s.reminders) {
     const t = today();
     for (let i = 0; i < 21; i++) {
@@ -841,7 +881,7 @@ function syncReminders() {
       if (lr && nx.getDay() >= 1 && nx.getDay() <= 5) add(at(d, s.packTime), '🍱 Lunch box for tomorrow', lunchWhen(nx) === 'packed' ? 'Pack ' + lr.name + ' from the fridge now.' : lunchWhen(nx) === 'night' ? lr.name + ' takes ' + lr.mins + ' min. Cook it tonight and put it in the fridge.' : 'Make ' + lr.name + ' in the morning (' + lr.mins + ' min)' + (lr.dry ? '.' : ' and pack it hot in a food flask.'), 'today');
     }
     // chores, at their start times
-    for (let i = 0; i < 10; i++) { const d = addDays(t, i); for (const o of dayPlan(d)) if (o.type === 'chore' && !choreDoneOn(o.c, d)) add(at(d, clock(o.a)), o.c.emoji + ' ' + o.c.name, 'About ' + o.c.mins + ' min. Just start for 5 minutes.', 'chores'); }
+    for (let i = 0; i < 10; i++) { const d = addDays(t, i); for (const o of dayPlan(d)) if (o.type === 'chore' && !choreDoneOn(o.c, d)) add(at(d, clock(o.a)), o.c.emoji + ' ' + o.c.name, 'About ' + o.c.mins + ' min. Just start for 5 minutes.', 'today', key(d) + '|' + uidOf(o)); else if (o.type === 'task' && !o.x.done) add(at(d, clock(o.a)), o.x.emoji + ' ' + o.x.name, 'About ' + o.x.mins + ' min.', 'today', key(d) + '|' + uidOf(o)); }
   }
   out.sort((a, b) => a.at - b.at);
   call('schedule', JSON.stringify(out.slice(0, 120)));
@@ -859,6 +899,7 @@ window.openRoute = function (route) {
   else if (route === 'chores') setTab('chores');
   else if (route.startsWith('prep:')) { setTab('today'); startPrep(route.slice(5)); }
   else if (route.startsWith('cook:')) { const [, dk, slot] = route.split(':'); setTab('today'); const id = getMeal(parse(dk), slot); if (R(id)) cookRecipe(id, dk, slot); }
+  else if (route.startsWith('see:')) { setTab('today'); const [, dk, type, id] = route.split(':'); const d = parse(dk); if (dk > key(today())) { ui.day = dk; render(); } if (type === 'meal') { const r = R(getMeal(d, id)); if (r) recipeSheet(r.id); } else if (type === 'shop') setTab('shop'); }
   else setTab('today');
 };
 window.onBack = function () {
@@ -931,6 +972,13 @@ const ACTIONS = {
   cookBack: () => { if (cook.i > (cook.tiny ? -1 : 0)) { cook.i--; drawCook(); } },
   stepTimer: d => startTimer(+d.m, cook ? cook.title : 'Timer'),
   cancelTimer: () => { cancelTimer(); if (cook && $('#overlay').classList.contains('show') && $('.cook')) drawCook(); },
+  done: d => { const [y, u] = [d.d, d.u]; const o = dayPlan(parse(y)).find(x => uidOf(x) === u); const v = !(o && isDone(parse(y), o)); setDone(y, u, v); render(); if (v) toast('Done. 💪'); },
+  early: () => { ui.early = !ui.early; render(); },
+  task: d => taskSheet(d.id),
+  saveTask: d => { const n = $('#tName').value.trim(); if (!n) { toast('Give it a name first.'); return; } const o = S.tasks.find(t => t.id === d.id); const x = o || { id: 't' + uid(), done: '' }; Object.assign(x, { name: n, emoji: $('#tEmoji').value.trim() || '📌', date: $('#tDate').value || key(today()), time: $('#tTime').value, mins: Math.max(5, +$('#tMins').value || 30) }); if (!o) S.tasks.push(x); save(); closeSheet(); render(); toast('It is in your day.'); },
+  delTask: d => { S.tasks = S.tasks.filter(t => t.id !== d.id); save(); closeSheet(); render(); },
+  pin: () => { call('pinWidget'); },
+  hidePin: () => { S.settings.pinHidden = true; save(); render(); toast('You can add it later in Settings.'); },
   five: () => fiveMinutes('Just 5 minutes'),
   choreTimer: d => { const c = S.chores.find(x => x.id === d.id); fiveMinutes(c.emoji + ' ' + c.name, c.id); },
   chore: d => { const k = d.d; S.choreDone[k] = S.choreDone[k] || {}; S.choreDone[k][d.id] = !S.choreDone[k][d.id]; save(); if (d.close) { cancelTimer(); closeOverlay(); toast('Chore done. 💪'); } render(); },
@@ -1014,7 +1062,8 @@ const ACTIONS = {
 // ---------------------------------------------------------------- start
 load();
 if (S.settings.fridge === null) autoChores();
+takeTicks();
 render();
 save();
 if (S.settings.fridge === null) setupView();
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#overlay').classList.contains('show')) render(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) takeTicks(); if (!document.hidden && !$('#overlay').classList.contains('show')) render(); });

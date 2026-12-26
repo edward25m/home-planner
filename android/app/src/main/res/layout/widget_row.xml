@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="46dp"
+    android:gravity="center_vertical" android:orientation="horizontal">
+    <LinearLayout android:id="@+id/r_open" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal">
+        <TextView android:id="@+id/r_time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="48dp" android:textColor="@color/w_blue" android:textSize="14sp" android:textStyle="bold" android:maxLines="1" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:id="@+id/r_name" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/w_text" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+            <TextView android:id="@+id/r_sub" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/w_muted" android:textSize="12sp" android:maxLines="1" android:ellipsize="end" />
+        </LinearLayout>
+    </LinearLayout>
+    <ImageView android:id="@+id/r_check" android:layout_width="46dp" android:layout_height="46dp" android:padding="10dp" android:src="@drawable/w_off" />
+</LinearLayout>

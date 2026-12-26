@@ -146,6 +146,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void schedule(String json) { Reminders.schedule(MainActivity.this, json); }
+        @JavascriptInterface public void widget(String json) { DayWidget.setItems(MainActivity.this, json); }
+        @JavascriptInterface public String takeTicks() { return DayWidget.takeTicks(MainActivity.this); }
+        @JavascriptInterface public boolean canPin() { return DayWidget.canPin(MainActivity.this); }
+        @JavascriptInterface public void pinWidget() { runOnUiThread(() -> DayWidget.pin(MainActivity.this)); }
+
         @JavascriptInterface public void startTimer(int seconds, String label) { Reminders.startTimer(MainActivity.this, seconds, label); }
         @JavascriptInterface public void cancelTimer() { Reminders.cancelTimer(MainActivity.this); }
 

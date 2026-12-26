@@ -29,7 +29,7 @@ public final class Reminders {
             JSONArray old = new JSONArray(p.getString("list", "[]"));
             for (int i = 0; i < old.length(); i++) {
                 JSONObject o = old.getJSONObject(i);
-                am.cancel(pending(c, o.getInt("id"), o.optString("title"), o.optString("text"), o.optString("route"), false));
+                am.cancel(pending(c, o.getInt("id"), o.optString("title"), o.optString("text"), o.optString("route"), o.optString("key"), false));
             }
         } catch (Exception ignored) {}
         p.edit().putString("list", json).apply();
@@ -47,25 +47,25 @@ public final class Reminders {
                 JSONObject o = a.getJSONObject(i);
                 long at = o.getLong("at");
                 if (at <= now) continue;
-                set(c, at, pending(c, o.getInt("id"), o.optString("title"), o.optString("text"), o.optString("route"), false));
+                set(c, at, pending(c, o.getInt("id"), o.optString("title"), o.optString("text"), o.optString("route"), o.optString("key"), false));
             }
         } catch (Exception ignored) {}
     }
 
     public static void startTimer(Context c, int seconds, String label) {
-        set(c, System.currentTimeMillis() + seconds * 1000L, pending(c, TIMER_ID, "⏰ Time's up", label, "timer", true));
+        set(c, System.currentTimeMillis() + seconds * 1000L, pending(c, TIMER_ID, "⏰ Time's up", label, "timer", "", true));
     }
 
     public static void cancelTimer(Context c) {
         AlarmManager am = c.getSystemService(AlarmManager.class);
-        if (am != null) am.cancel(pending(c, TIMER_ID, "", "", "timer", true));
+        if (am != null) am.cancel(pending(c, TIMER_ID, "", "", "timer", "", true));
     }
 
-    private static PendingIntent pending(Context c, int id, String title, String text, String route, boolean timer) {
+    private static PendingIntent pending(Context c, int id, String title, String text, String route, String key, boolean timer) {
         Intent i = new Intent(c, ReminderReceiver.class)
                 .setAction("com.edward.homeplanner.REMIND." + id)
                 .putExtra("id", id).putExtra("title", title).putExtra("text", text)
-                .putExtra("route", route).putExtra("timer", timer);
+                .putExtra("route", route).putExtra("key", key).putExtra("timer", timer);
         return PendingIntent.getBroadcast(c, id, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
