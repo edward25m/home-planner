@@ -48,7 +48,7 @@ function fresh() {
     ing: r.ing.map(([k, q]) => ({ k, q })), steps: r.steps.map(s => (s.ns ? { t: s.t, mins: s.mins || 0, ns: true } : { t: s.t, mins: s.mins || 0 }))
   }));
   return {
-    v: 7,
+    v: 8, got: {}, gotFrom: key(today()), news: [],
     settings: {
       name: 'Edward', foodBudget: 150000, outCost: 3000, shopLimit: 0, dark: false,
       people: 1, fridge: null, oven: true, bases: ['rice', 'pasta', 'potato', 'nsima'], prots: ['chicken', 'meat', 'beans'], leave: '06:30', eatBW: '08:30', eatLW: '12:30', bakeTime: '14:00', choreStart: '09:30',
@@ -69,11 +69,11 @@ function load() {
 }
 // Takes data from any older version, or from a backup, to this version.
 function bringUpToDate() {
-  const f = fresh(), v = S.v || 1;
+  const f = fresh(), v = S.v || 1; if (v < 8) f.gotFrom = '';
   if (v < 2) { for (const r of f.recipes) if (!S.recipes.find(x => x.id === r.id)) S.recipes.push(r); S.recipes.forEach(r => { if (r.sum === undefined) { r.sum = ''; r.vt = ''; } }); S.plan = {}; S.kitchen = {}; }
   for (const k of Object.keys(f)) if (S[k] === undefined) S[k] = f[k];
   for (const k of Object.keys(f.settings)) if (S.settings[k] === undefined) S.settings[k] = f.settings[k];
-  if (v < 4) upgrade4(f); if (v < 5) upgrade5(f); if (v < 6) upgrade6(f); if (v < 7) upgrade7(); S.v = 7;
+  if (v < 4) upgrade4(f); if (v < 5) upgrade5(f); if (v < 6) upgrade6(f); if (v < 7) upgrade7(); S.v = 8;
 }
 // Version 4: real prices from receipts, and everything at home counted on 1 January 2027.
 function upgrade4(f) {
@@ -122,6 +122,31 @@ function upgrade7() {
   for (let i = 0; i < 3; i++) { const b = addDays(t, i); if (!isPrepDay(b) || S.prepDone[key(b)] || done(b, 'supper')) continue;
     for (let j = 0; j <= 3; j++) { const d = addDays(b, j), s = j ? 'lunch' : 'supper', c = batchDay(d, s), p = S.plan[key(d)]; if (c && key(c) === key(b) && !(p && p.m && p.m[s])) setMeal(d, s, 'goatrice'); } return; }
 }
+// ---- things added for him from outside: a small list on GitHub, so a purchase or price needs no new version (see README)
+const INBOX = 'https://raw.githubusercontent.com/edward25m/home-planner/main/purchases.json';
+const okNum = x => typeof x === 'number' && isFinite(x) && x >= 0 && x < 1e8;
+function takeInbox(items) {
+  if (!Array.isArray(items)) return 0; let n = 0;
+  for (const e of items.slice(-500)) {
+    if (!e || typeof e.id !== 'string' || S.got[e.id] || !/^[a-zA-Z0-9]{2,24}$/.test(e.k || '') || !/^\d{4}-\d\d-\d\d$/.test(e.date || '')) continue;
+    S.got[e.id] = 1; if (e.date < S.gotFrom) continue; const k = e.k, w = e.new; let p = Object.hasOwn(S.prices, k) ? S.prices[k] : null; const made = !p;
+    if (!p) { if (!w || !w.name || !(w.pack > 0)) continue; const c = okNum(w.cat) && w.cat < 9 ? w.cat : 8; p = S.prices[k] = { name: String(w.name), unit: String(w.unit || 'pc'), pack: w.pack, packName: String(w.packName || 'each'), price: 0, shop: 'big', home: c >= 5 && c <= 7, cat: c }; CAT_OF[k] = c; }
+    const old = { price: p.price, paid: !!p.paid, at: p.at || '' }, shop = typeof e.shop === 'string' ? e.shop : ''; if (okNum(e.price) && e.price) addPrice(k, e.price, shop || p.at || '', e.date);
+    let q = okNum(e.qty) ? e.qty : okNum(e.paid) && p.price ? e.paid / p.price * p.pack : 0; const paid = okNum(e.paid) ? e.paid : q ? Math.round(q / p.pack * p.price) : 0, rec = { id: e.id, k, q: 0, sp: '', made, old, d: e.date };
+    if (okNum(e.left)) { rec.q = e.left - (S.kitchen[k] || 0); setQty(k, e.left); } else if (q) { rec.q = q; S.kitchen[k] = (S.kitchen[k] || 0) + q; if (!S.use[k]) S.use[k] = { s: key(today()), n: 0 }; }
+    if (rec.q > 0) { delete S.never[k]; if (!onList(k)) delete S.manual[k]; } if (e.list) wantIt(k);
+    if (q && paid && e.food !== false && !p.home) { rec.sp = uid(); S.spends.push({ id: rec.sp, date: e.date, amount: paid, where: shop || 'Food shopping', note: p.name }); }
+    const amt = x => fmtQty(x / per(p), p.inv || p.unit); rec.t = [q ? amt(q) + (paid ? ' for ' + K(paid) : '') : okNum(e.left) ? amt(e.left) + ' at home' : '', okNum(e.price) && e.price ? K(p.price) + ' for ' + p.packName : '', e.list ? 'on your list' : ''].filter(Boolean).join(', '); if (rec.t) { S.news.push(rec); n++; }
+  }
+  if (S.news.length > 20) S.news = S.news.slice(-20); if (n) save(); return n;
+}
+function dropNews(id) { // that one was wrong: take it out again
+  const i = S.news.findIndex(x => x.id === id), x = S.news[i]; if (!x) return; S.news.splice(i, 1); if (x.q) S.kitchen[x.k] = Math.max(0, (S.kitchen[x.k] || 0) - x.q); if (x.sp) S.spends = S.spends.filter(s => s.id !== x.sp);
+  const p = S.prices[x.k]; if (x.made) { if (!S.recipes.some(r => r.ing.some(g => g.k === x.k))) { delete S.prices[x.k]; delete S.kitchen[x.k]; delete S.manual[x.k]; delete S.hist[x.k]; delete S.use[x.k]; } } else if (p && p.price !== x.old.price) { Object.assign(p, { price: x.old.price, paid: x.old.paid }); if (x.old.at) p.at = x.old.at; else delete p.at; const h = S.hist[x.k]; if (h && h.length) h.pop(); }
+  save();
+}
+let askedAt = 0;
+function checkInbox(then) { if (S.settings.fridge === null || Date.now() - askedAt < 60000) return; askedAt = Date.now(); fetch(INBOX + '?t=' + Math.floor(askedAt / 60000), { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => { if (j && takeInbox(j.items)) then(); }).catch(() => {}); }
 let saveTimer, chorePlan = null;
 function save() {
   chorePlan = null; clearTimeout(saveTimer);

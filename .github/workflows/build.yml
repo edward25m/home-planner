@@ -3,7 +3,7 @@ name: Build Home Planner
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md']
+    paths-ignore: ['**.md', 'purchases.json']
   workflow_dispatch:
 
 permissions:
