@@ -14,7 +14,6 @@ android {
         targetSdk 34
         versionCode buildNumber
         versionName "2.0.${buildNumber}"
-        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
     }
 
     // Fixed signing key so every update installs over the previous version
@@ -48,6 +47,7 @@ android {
 dependencies {
     implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22') // keeps the Kotlin parts on one version
     implementation 'androidx.core:core:1.13.1'
-    // reads receipt photos on the phone, without the internet
-    implementation 'com.google.mlkit:text-recognition:16.0.1'
+    // reads receipt photos on the phone. The reading part sits in Google Play services, so this app and its updates stay small
+    implementation 'com.google.android.gms:play-services-mlkit-text-recognition:19.0.0'
+    implementation 'com.google.android.gms:play-services-base:18.5.0'
 }
