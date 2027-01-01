@@ -49,14 +49,14 @@ const NSIMA_STEPS = [
 
 const DEFAULT_RECIPES = [
   // ---------- Breakfast ----------
-  { id: 'phala', name: 'Phala with peanut butter', emoji: '🥣', meals: ['breakfast'], mins: 15, prep: false, keeps: 1,
+  { id: 'phala', name: 'Phala with milk', emoji: '🥣', meals: ['breakfast'], mins: 15, prep: false, keeps: 1,
     first: 'Put a small pot with 2 cups of water on the stove.',
-    ing: [['phala', 0.08], ['sugar', 0.02], ['pbutter', 0.02]],
+    ing: [['phala', 0.08], ['sugar', 0.02], ['milk', 0.1]],
     steps: [
       { t: 'Boil about 2 cups of water.', mins: 5 },
       { t: 'Mix the porridge flour with a little cold water into a paste.' },
       { t: 'Stir the paste into the boiling water. Keep stirring so no lumps form.', mins: 8 },
-      { t: 'Add sugar and a spoon of peanut butter. Stir and serve.' }
+      { t: 'Stir in the milk and sugar. Serve.' }
     ] },
   { id: 'eggsbread', name: 'Tea, bread and eggs', emoji: '🍳', meals: ['breakfast'], mins: 10, prep: false, keeps: 1,
     first: 'Fill the kettle and switch it on.',
@@ -262,12 +262,12 @@ DEFAULT_RECIPES.push(
     steps: [{ t: 'Boil the beef until soft. Keep the water: it is your stock.', mins: 30 }, { t: 'Slice the onion and fry it slowly until dark brown. This gives pilau its colour.', mins: 8 }, { t: 'Add garlic, curry powder (or pilau spice), tomato and the beef. Fry.', mins: 5 }, { t: 'Add the rice, stock cube and stock (2 cups per cup of rice). Cover and cook on low.', mins: 18 }] },
   { id: 'eggcurry', name: 'Egg curry with rice', emoji: '🥚', meals: ['lunch', 'supper'], mins: 30, prep: true, keeps: 3,
     first: 'Put 2 eggs in a pot of water and turn on the stove.',
-    ing: [['rice', 0.1], ['eggs', 2], ['tomato', 1.5], ['onion', 0.5], ['garlic', 0.1], ['curry', 1], ['tpaste', 0.5], ['oil', 0.02], ['salt', 0.002]],
-    steps: [{ t: 'Boil the eggs until hard.', mins: 10 }, { t: 'Cook the rice at the same time.', mins: 18 }, { t: 'Fry onion and garlic, add curry powder, tomatoes and tomato paste. Cook down.', mins: 8 }, { t: 'Peel the eggs, add them with a little water and simmer.', mins: 5 }] },
+    ing: [['rice', 0.1], ['eggs', 2], ['tomato', 2.5], ['onion', 0.5], ['garlic', 0.1], ['curry', 1], ['oil', 0.02], ['salt', 0.002]],
+    steps: [{ t: 'Boil the eggs until hard.', mins: 10 }, { t: 'Cook the rice at the same time.', mins: 18 }, { t: 'Fry onion and garlic, add curry powder, and the tomatoes. Cook down until thick.', mins: 8 }, { t: 'Peel the eggs, add them with a little water and simmer.', mins: 5 }] },
   { id: 'chickenpasta', name: 'Chicken tomato pasta', emoji: '🍝', meals: ['lunch', 'supper'], mins: 35, prep: true, keeps: 3,
     first: 'Put a pot of water on to boil.',
-    ing: [['macaroni', 0.1], ['chicken', 0.2], ['tomato', 2], ['onion', 0.5], ['garlic', 0.1], ['pepper', 0.5], ['tpaste', 0.5], ['oil', 0.02], ['cubes', 0.5]],
-    steps: [{ t: 'Cut the chicken into small pieces. Take it off the bone if you can.' }, { t: 'Fry the chicken until golden and cooked through, with no pink inside.', mins: 12 }, { t: 'Cook the macaroni in salted boiling water, then drain.', mins: 10 }, { t: 'Add onion, garlic, pepper, tomatoes, tomato paste and stock cube to the chicken. Simmer.', mins: 10 }, { t: 'Mix the pasta into the sauce.' }] },
+    ing: [['macaroni', 0.1], ['chicken', 0.2], ['tomato', 3], ['onion', 0.5], ['garlic', 0.1], ['pepper', 0.5], ['oil', 0.02], ['cubes', 0.5]],
+    steps: [{ t: 'Cut the chicken into small pieces. Take it off the bone if you can.' }, { t: 'Fry the chicken until golden and cooked through, with no pink inside.', mins: 12 }, { t: 'Cook the macaroni in salted boiling water, then drain.', mins: 10 }, { t: 'Add onion, garlic, pepper, tomatoes and stock cube to the chicken. Simmer.', mins: 10 }, { t: 'Mix the pasta into the sauce.' }] },
   { id: 'pastabake', name: 'Mince pasta bake', emoji: '🧀', meals: ['lunch', 'supper'], mins: 55, prep: true, keeps: 3, oven: true,
     first: 'Turn the oven on to 190°C.',
     ing: [['macaroni', 0.1], ['mince', 0.12], ['tomato', 2], ['onion', 0.5], ['garlic', 0.1], ['cheese', 0.04], ['oil', 0.01], ['cubes', 0.5]],
@@ -303,7 +303,6 @@ DEFAULT_RECIPES.push(
 
 // video id, video title, short summary
 const VIDEOS = {
-  phala: ['SAa2qxnolXk', 'Peanut Porridge Recipe', 'Smooth maize porridge with groundnuts. Stir all the time so no lumps form. Ready in about 15 minutes.'],
   omelette: ['iQa-A07-Q_M', 'Omelette Recipe', 'Fry the vegetables first, pour the eggs over, then fold. Keep the heat medium so it stays soft.'],
   pancakes: ['t3Hh7Bkl6t8', 'Budget-Friendly Pancakes', 'One bowl, cheap ingredients. Flip each pancake when bubbles show on top.'],
   frenchtoast: ['StP4lVaAvy8', 'Easy French Toast In a Pan', 'Dip bread in egg and milk, then fry until golden. Great for bread that is a day old.'],
@@ -331,4 +330,82 @@ DEFAULT_CHORES.push(
   { id: 'kitchen', name: 'Wipe kitchen counters and stove', emoji: '🧽', days: [1, 4], time: '', mins: 10 },
   { id: 'dust', name: 'Dust and tidy the living room', emoji: '🛋️', days: [6], time: '', mins: 20 },
   { id: 'oven', name: 'Clean the oven', emoji: '🔥', days: [6], time: '', mins: 25 }
+);
+
+// ---------------------------------------------------------------- what Edward really pays, and what is at home (1 January 2027)
+// paid: the price comes from a receipt. inv: count it at home in this word instead of the recipe unit. keep: a thing you own, not one you use up.
+const PAID = {
+  oil:    { name: 'Cooking oil', unit: 'L', pack: 2, packName: '2 L bottle', price: 17625, at: 'Sana', inv: 'bottle' },
+  salt:   { name: 'Salt', unit: 'kg', pack: 2, packName: '2 kg pack', price: 3775, at: 'Sana' },
+  sugar:  { name: 'Sugar (brown)', unit: 'kg', pack: 20, packName: '20 kg bale', price: 100000, at: 'Chipiku' },
+  tea:    { name: 'Rooibos tea bags', unit: 'bag', pack: 40, packName: 'box of 40', price: 8645, at: 'Chipiku' },
+  cubes:  { name: 'Stock cubes', unit: 'cube', pack: 24, packName: 'pack of 24', price: 6800, at: 'Game' }
+};
+for (const k in PAID) Object.assign(DEFAULT_PRICES[k], PAID[k], { paid: true });
+Object.assign(DEFAULT_PRICES.curry, { inv: 'box', packName: 'box' });
+Object.assign(DEFAULT_PRICES.bakingp, { inv: 'tin' }); Object.assign(DEFAULT_PRICES.tpaste, { inv: 'tin' }); Object.assign(DEFAULT_PRICES.yeast, { inv: 'sachet' });
+DEFAULT_PRICES.goat = { name: 'Goat meat', unit: 'kg', pack: 1, packName: '1 kg', price: 10000, shop: 'small', staple: false };
+
+const CATS = ['Sauces, spices and basics', 'Rice, flour and dry food', 'Meat, eggs and dairy', 'Vegetables and fruit', 'Tea, coffee and drinks', 'Cleaning and laundry', 'Bathroom and personal care', 'House and kitchen things', 'Other'];
+const CAT_OF = {};
+[['oil', 'salt', 'sugar', 'cubes', 'curry', 'pbutter', 'margarine', 'tpaste'],
+ ['ufa', 'rice', 'phala', 'spaghetti', 'macaroni', 'noodles', 'soya', 'beans', 'nsinjiro', 'groundnuts', 'flour', 'bakingp', 'yeast', 'popcorn', 'usipa'],
+ ['chicken', 'beef', 'mince', 'pork', 'goat', 'eggs', 'milk', 'cheese', 'bread'],
+ ['tomato', 'onion', 'garlic', 'pepper', 'carrot', 'cabbage', 'rape', 'nkhwani', 'potatoes', 'sweetpot', 'banana'], ['tea']].forEach((l, i) => l.forEach(k => { CAT_OF[k] = i; }));
+
+// key, name, category, unit, units in a pack, what you buy, price (0: not known yet), shop it was bought at
+[['tsauce', 'Tomato sauce', 0, 'bottle', 1, '350 ml bottle', 7148, 'Chipiku'], ['soysauce', 'Soya sauce', 0, 'bottle', 1, '250 ml bottle', 5845, 'Chipiku'],
+ ['worcester', 'Worcester sauce', 0, 'bottle', 1, 'bottle', 8000, 'Game'], ['mayo', 'Mayonnaise', 0, 'jar', 1, '250 g jar', 7895, 'Chipiku'],
+ ['gravy', 'Gravy powder', 0, 'pack', 1, '115 g pack', 5145, 'Chipiku'], ['bpepper', 'Black pepper', 0, 'bottle', 1, '100 ml bottle', 10495, 'Chipiku'],
+ ['turmeric', 'Turmeric', 0, 'pack', 1, '60 g pack', 8195, 'Chipiku'], ['ricespice', 'Spice for rice', 0, 'pack', 1, '89 g refill', 3495, 'Chipiku'],
+ ['vinegar', 'Vinegar', 0, 'bottle', 1, 'bottle', 0, ''],
+ ['decaf', 'Nescafe decaf', 4, 'jar', 1, '200 g jar', 32895, 'Chipiku'], ['sobo', 'Sobo 2 L', 4, 'bottle', 1, '2 L bottle', 12000, 'Game'],
+ ['coke', 'Coca-Cola 300 ml', 4, 'bottle', 1, '300 ml bottle', 1148, 'Sana'], ['dragon', 'Dragon energy drink', 4, 'bottle', 1, '500 ml bottle', 3295, 'Chipiku'],
+ ['washpowder', 'Washing powder', 5, 'pack', 1, '2 kg pack', 19595, 'Chipiku'], ['greensoap', 'Green soap bars', 5, 'bar', 30, 'box of 30', 24215, 'Sana'],
+ ['dishwash', 'Dishwashing liquid', 5, 'bottle', 1, '750 ml bottle', 7295, 'Chipiku'], ['bleach', 'Thick bleach', 5, 'bottle', 1, '750 ml bottle', 6245, 'Chipiku'],
+ ['pinegel', 'Mr Sheen pine gel', 5, 'bottle', 1, '1 L bottle', 15978, 'Chipiku'], ['stasoft', 'Sta-soft', 5, 'pack', 1, '500 ml refill', 13315, 'Chipiku'],
+ ['scourer', 'Scourers', 5, 'pc', 1, 'each', 1138, 'Chipiku'], ['glade', 'Glade air freshener', 5, 'can', 1, '180 ml can', 8445, 'Chipiku'],
+ ['binbags', 'Bin bags', 5, 'pack', 1, 'pack', 0, ''], ['floorpolish', 'Floor polish', 5, 'tin', 1, 'tin', 0, ''], ['insect', 'Insect spray', 5, 'can', 1, 'can', 0, ''],
+ ['brush', 'Brush', 5, 'pc', 1, 'each', 10000, 'Game', 1], ['broom', 'Broom', 5, 'pc', 1, 'each', 0, '', 1], ['mop', 'Mop', 5, 'pc', 1, 'each', 0, '', 1], ['bucket', 'Bucket', 5, 'pc', 1, 'each', 0, '', 1], ['cloths', 'Cleaning cloths', 5, 'pc', 1, 'each', 0, '', 1],
+ ['toiletpaper', 'Toilet paper', 6, 'roll', 18, 'pack of 18', 25000, 'Game'], ['protex', 'Protex soap', 6, 'bar', 4, 'pack of 4', 11000, 'Game'],
+ ['dettol', 'Dettol soap', 6, 'bar', 1, 'bar', 4700, 'Game'], ['toothpaste', 'Toothpaste (Colgate Total)', 6, 'tube', 1, '75 ml tube', 14598, 'Chipiku'],
+ ['vaseline', 'Vaseline petroleum jelly', 6, 'jar', 1, 'jar', 7000, 'Game'], ['deodorant', 'Spray deodorant', 6, 'can', 1, 'can', 9900, 'Game'],
+ ['rollon', 'Roll-on deodorant', 6, 'pc', 1, 'each', 9500, 'Game'], ['kiwi', 'Kiwi shoe polish', 6, 'pc', 1, '100 ml', 11588, 'Chipiku'],
+ ['toothbrush', 'Toothbrush', 6, 'pc', 1, 'each', 0, '', 1], ['lotion', 'Body lotion', 6, 'bottle', 1, 'bottle', 0, ''], ['cottonbuds', 'Cotton buds', 6, 'pack', 1, 'pack', 0, ''],
+ ['shampoo', 'Shampoo', 6, 'bottle', 1, 'bottle', 0, ''], ['razors', 'Razors', 6, 'pc', 1, 'each', 0, ''],
+ ['matches', 'Matches or lighter', 7, 'pc', 1, 'each', 0, '', 1], ['batteries', 'Batteries', 7, 'pc', 1, 'each', 0, ''], ['foil', 'Foil', 7, 'roll', 1, 'roll', 0, ''],
+ ['candles', 'Candles', 7, 'pc', 1, 'each', 0, ''], ['bulbs', 'Light bulbs (spare)', 7, 'pc', 1, 'each', 0, ''], ['plasters', 'Plasters', 7, 'pack', 1, 'pack', 0, ''],
+ ['lunchbox', 'Lunch box', 7, 'pc', 1, 'each', 0, '', 1], ['containers', 'Food containers', 7, 'pc', 1, 'each', 0, '', 1], ['pots', 'Pots', 7, 'pc', 1, 'each', 0, '', 1], ['fryingpan', 'Frying pan', 7, 'pc', 1, 'each', 0, '', 1],
+ ['bakingtray', 'Baking tray', 7, 'pc', 1, 'each', 0, '', 1], ['knife', 'Sharp knife', 7, 'pc', 1, 'each', 0, '', 1], ['board', 'Chopping board', 7, 'pc', 1, 'each', 0, '', 1]
+].forEach(([k, name, cat, unit, pack, packName, price, at, keep]) => {
+  DEFAULT_PRICES[k] = { name, unit, pack, packName, price, shop: 'big', staple: true };
+  if (at) Object.assign(DEFAULT_PRICES[k], { at, paid: true }); if (keep) DEFAULT_PRICES[k].keep = true; if (cat > 4) DEFAULT_PRICES[k].home = true;
+  CAT_OF[k] = cat;
+});
+
+// The stock count. guess: he has it but gave no amount, so the app asks.
+const STOCK = {
+  have: { oil: 12, salt: 2, sugar: 20, cubes: 60, tsauce: 1, soysauce: 1, worcester: 1, mayo: 1, gravy: 1, bpepper: 1, turmeric: 1, ricespice: 1, curry: 100, beef: 0.5, cabbage: 1,
+    tea: 40, decaf: 1, sobo: 1, coke: 2, dragon: 1, washpowder: 2, greensoap: 10, dishwash: 2, bleach: 2, pinegel: 1, stasoft: 1, scourer: 2, glade: 1, toiletpaper: 18, protex: 12, dettol: 2,
+    toothpaste: 1, vaseline: 1, deodorant: 3, rollon: 1, kiwi: 1,
+    brush: 1, broom: 1, mop: 1, bucket: 1, cloths: 1, toothbrush: 1, matches: 1, lunchbox: 1, containers: 1, pots: 1, fryingpan: 1, bakingtray: 1, knife: 1, board: 1 },
+  guess: { vinegar: 1, ufa: 10, rice: 5, beans: 1, groundnuts: 0.5, phala: 1, tomato: 6, onion: 6, potatoes: 2, lotion: 1, batteries: 1, binbags: 1 },
+  need: ['margarine', 'spaghetti', 'macaroni', 'noodles', 'soya', 'flour', 'bakingp', 'yeast', 'popcorn', 'chicken', 'mince', 'pork', 'goat', 'eggs', 'milk', 'cheese', 'bread', 'garlic', 'pepper', 'carrot', 'floorpolish', 'insect', 'cottonbuds', 'foil', 'binbags'],
+  never: ['tpaste', 'pbutter', 'nsinjiro', 'usipa', 'rape', 'nkhwani', 'sweetpot', 'banana', 'razors', 'shampoo', 'candles', 'bulbs', 'plasters']
+};
+
+// Recipes that replace the peanut butter and banana ones
+DEFAULT_RECIPES.push(
+  { id: 'butterbread', name: 'Bread, margarine and rooibos', emoji: '🍞', meals: ['breakfast'], mins: 5, prep: false, keeps: 1, first: 'Put the kettle on.',
+    ing: [['bread', 0.25], ['margarine', 0.015], ['tea', 1], ['sugar', 0.02], ['milk', 0.1]], steps: [{ t: 'Boil water and make the tea with milk and sugar.', mins: 4 }, { t: 'Spread margarine on the bread.' }] },
+  { id: 'seggs', name: 'Boiled eggs', emoji: '🥚', meals: ['snack'], mins: 12, prep: false, keeps: 1, first: 'Put 2 eggs in a small pot of water.',
+    ing: [['eggs', 2], ['salt', 0.001]], steps: [{ t: 'Cover the eggs with water and boil.', mins: 10 }, { t: 'Cool them in cold water, peel and add a little salt.' }] },
+  { id: 'stoastm', name: 'Toast with margarine', emoji: '🍞', meals: ['snack'], mins: 5, prep: false, keeps: 1, first: 'Take out 2 slices of bread.',
+    ing: [['bread', 0.15], ['margarine', 0.01]], steps: [{ t: 'Toast the bread in a dry pan.', mins: 3 }, { t: 'Spread with margarine.' }] },
+  { id: 'scones', name: 'Plain scones', emoji: '🧁', meals: ['snack'], mins: 35, prep: false, keeps: 3, bake: true, oven: true, first: 'Turn the oven on to 200°C.',
+    ing: [['flour', 0.1], ['margarine', 0.02], ['sugar', 0.015], ['milk', 0.06], ['bakingp', 1]],
+    steps: [{ t: 'Heat the oven to 200°C and grease a baking tray.' }, { t: 'Rub the margarine into the flour, sugar and baking powder until it looks like crumbs.', mins: 5 }, { t: 'Stir in the milk to make a soft dough. Do not knead it.' }, { t: 'Press it out about 2 cm thick, cut into rounds and put on the tray.' }, { t: 'Bake until risen and golden.', mins: 14 }] },
+  { id: 'goatrice', name: 'Goat stew with rice', emoji: '🍛', meals: ['lunch', 'supper'], mins: 90, prep: true, keeps: 3, first: 'Put the goat meat in a pot and cover it with water.',
+    ing: [['rice', 0.1], ['goat', 0.2], ['tomato', 1.5], ['onion', 0.5], ['garlic', 0.1], ['oil', 0.02], ['cubes', 0.5], ['salt', 0.003]],
+    steps: [{ t: 'Boil the goat with a little salt until soft. Top up the water if it gets low. Keep the water: it is your stock.', mins: 60 }, { t: 'Cook the rice in salted water.', mins: 18 }, { t: 'Fry the onion and garlic in oil. Add the tomatoes and cook until thick.', mins: 10 }, { t: 'Add the goat, a stock cube and some of its water. Simmer.', mins: 12 }] }
 );

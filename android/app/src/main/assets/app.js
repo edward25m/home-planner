@@ -28,7 +28,7 @@ function fmtQty(q, unit) {
   if (unit === 'kg' && q < 1) return Math.max(10, Math.round(q * 1000 / 10) * 10) + ' g';
   if (unit === 'L' && q < 1) return Math.max(10, Math.round(q * 1000 / 10) * 10) + ' ml';
   if (unit === 'pc') return trim(q);
-  const plural = { bunch: 'bunches', loaf: 'loaves', head: 'heads', egg: 'eggs', bag: 'bags', cube: 'cubes', cup: 'cups', pack: 'packs' };
+  const plural = { bunch: 'bunches', bottle: 'bottles', jar: 'jars', bar: 'bars', roll: 'rolls', can: 'cans', tin: 'tins', tube: 'tubes', box: 'boxes', sachet: 'sachets', loaf: 'loaves', head: 'heads', egg: 'eggs', bag: 'bags', cube: 'cubes', cup: 'cups', pack: 'packs' };
   return trim(q) + ' ' + (q > 1 && plural[unit] ? plural[unit] : unit);
 }
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2200); }
@@ -47,7 +47,7 @@ function fresh() {
     ing: r.ing.map(([k, q]) => ({ k, q })), steps: r.steps.map(s => (s.ns ? { t: s.t, mins: s.mins || 0, ns: true } : { t: s.t, mins: s.mins || 0 }))
   }));
   return {
-    v: 3,
+    v: 4,
     settings: {
       name: 'Edward', foodBudget: 150000, outCost: 3000,
       people: 1, fridge: null, oven: true, bases: ['rice', 'pasta', 'potato'], prots: ['chicken', 'meat', 'beans'], leave: '06:30', eatBW: '08:30', eatLW: '12:30', bakeTime: '14:00', choreStart: '09:00',
@@ -57,7 +57,7 @@ function fresh() {
     prices: JSON.parse(JSON.stringify(DEFAULT_PRICES)),
     recipes,
     plan: {}, cooked: {}, prepDone: {},
-    kitchen: {}, bought: {}, manual: {}, extras: [], used: {}, cleared: {}, tasks: [], ticks: {},
+    never: {}, guess: {}, kitchen: {}, bought: {}, manual: {}, extras: [], used: {}, cleared: {}, tasks: [], ticks: {},
     spends: [],
     chores: JSON.parse(JSON.stringify(DEFAULT_CHORES)),
     choreDone: {}
@@ -70,8 +70,26 @@ function load() {
   const f = fresh();
   if ((S.v || 1) < 2) upgrade(f);
   if (S.v < 3) upgrade3();
+  const v4 = S.v < 4;
   for (const k of Object.keys(f)) if (S[k] === undefined) S[k] = f[k];
   for (const k of Object.keys(f.settings)) if (S.settings[k] === undefined) S.settings[k] = f.settings[k];
+  if (v4) upgrade4(f);
+}
+// Version 4: real prices from receipts, and everything at home counted on 1 January 2027.
+function upgrade4(f) {
+  for (const k in f.prices) if (!S.prices[k] || f.prices[k].paid) S.prices[k] = f.prices[k]; else if (f.prices[k].inv) Object.assign(S.prices[k], { inv: f.prices[k].inv, packName: f.prices[k].packName });
+  for (const r of f.recipes) {
+    const i = S.recipes.findIndex(x => x.id === r.id);
+    if (i < 0) { if (['butterbread', 'seggs', 'stoastm', 'scones', 'goatrice'].includes(r.id)) S.recipes.push(r); }
+    else if (['phala', 'eggcurry', 'chickenpasta'].includes(r.id) && S.recipes[i].ing.some(x => x.k === 'pbutter' || x.k === 'tpaste')) S.recipes[i] = r;
+  }
+  S.bought = {}; S.manual = {}; S.guess = {}; S.never = {};
+  for (const k of [...STOCK.need, ...STOCK.never]) S.kitchen[k] = 0;
+  Object.assign(S.kitchen, STOCK.have, STOCK.guess);
+  for (const k in STOCK.guess) S.guess[k] = 1;
+  for (const k of STOCK.never) S.never[k] = 1;
+  for (const k of STOCK.need) wantIt(k);
+  S.v = 4; dropNever();
 }
 // Version 3 gives everything a start time. Chore times you set yourself stay.
 function upgrade3() { S.chores.forEach(c => { if (!c.mine) c.time = ''; }); if (S.settings.shopTime === '08:00') S.settings.shopTime = '09:00'; S.v = 3; }
@@ -188,7 +206,21 @@ function shopList(off = 0) {
 }
 // ---------------------------------------------------------------- what's in my kitchen
 function hasIt(k, q) { const h = S.kitchen[k] || 0; return h > 1e-6 && h >= (q || 0) - 1e-6; }
+function wantIt(k) { S.manual[k] = (S.kitchen[k] || 0) + P(k).pack; delete S.never[k]; }
+function onList(k) { return S.manual[k] > (S.kitchen[k] || 0) + 1e-6; }
+// At home some things are counted in bottles or boxes, not litres or teaspoons.
+const per = p => p.inv ? p.pack : 1;
+const homeQty = k => { const p = P(k); return fmtQty((S.kitchen[k] || 0) / per(p), p.inv || p.unit); };
+const stepOf = p => p.inv ? p.pack : p.unit === 'kg' ? Math.min(0.5, p.pack) : 1;
+function setQty(k, q) { q = Math.max(0, q); if (q < 1e-6) q = 0; S.kitchen[k] = q; delete S.guess[k]; if (!onList(k)) delete S.manual[k]; }
+const priceText = (p, n) => p.price ? (p.paid ? '' : '~') + K(p.price * (n || 1)) : 'Add price';
+// Meals with something you never use come off the plan, and the planner fills the gap.
+function dropNever() {
+  for (const k in S.plan) { const d = parse(k); if (d < today()) continue; const p = S.plan[k]; for (const s of SLOTS) { const r = R(p[s]); if (r && r.ing.some(i => S.never[i.k]) && !(p.m && p.m[s]) && !(S.cooked[k] || {})[s] && !isReady(d, s)) delete p[s]; } }
+  ensurePlan();
+}
 function setHave(k, yes, q) {
+  delete S.guess[k]; if (yes) delete S.never[k];
   if (yes) { const n = needFor(today(), shopRange(0).end)[k] || 0; S.kitchen[k] = Math.max(S.kitchen[k] || 0, n, q || 0, P(k).pack); delete S.manual[k]; }
   else { S.kitchen[k] = 0; if (q) S.manual[k] = Math.max(S.manual[k] || 0, q); }
 }
@@ -196,10 +228,10 @@ function useUp(ing, n) { ing.forEach(i => { S.kitchen[i.k] = Math.max(0, (S.kitc
 
 // ---------------------------------------------------------------- the planner
 function baseOf(r) { const h = k => r.ing.some(i => i.k === k); return h('ufa') ? 'nsima' : h('rice') ? 'rice' : (h('spaghetti') || h('macaroni') || h('noodles')) ? 'pasta' : (h('potatoes') || h('sweetpot')) ? 'potato' : ''; }
-function protsOf(r) { const h = k => r.ing.some(i => i.k === k); const o = []; if (h('chicken') || h('eggs')) o.push('chicken'); if (h('beef') || h('mince') || h('pork')) o.push('meat'); if (h('usipa')) o.push('fish'); if (h('beans') || h('soya')) o.push('beans'); return o; }
+function protsOf(r) { const h = k => r.ing.some(i => i.k === k); const o = []; if (h('chicken') || h('eggs')) o.push('chicken'); if (h('beef') || h('mince') || h('pork') || h('goat')) o.push('meat'); if (h('usipa')) o.push('fish'); if (h('beans') || h('soya')) o.push('beans'); return o; }
 function allowed(r, slot) {
   const s = S.settings; if (!r.meals.includes(slot) || (r.oven && !s.oven)) return false;
-  if (protsOf(r).some(p => !s.prots.includes(p))) return false;
+  if (r.ing.some(i => S.never[i.k]) || protsOf(r).some(p => !s.prots.includes(p))) return false;
   const b = baseOf(r); return slot === 'breakfast' || slot === 'snack' || !b || s.bases.includes(b);
 }
 // Pick the dish eaten longest ago, avoiding the same base or protein as the dishes just before it.
@@ -501,35 +533,46 @@ function fillWeek() {
 
 // ---------------------------------------------------------------- SHOP
 function vShop() {
-  const seg = [['now', 'This shop'], ['next', 'Next week'], ['kitchen', 'My kitchen']];
+  const seg = [['now', 'This shop'], ['next', 'Next week'], ['kitchen', 'At home']];
   const h = `<div class="seg">${seg.map(([v, n]) => `<button class="${ui.shopView === v ? 'on' : ''}" data-act="shopView" data-v="${v}">${n}</button>`).join('')}</div>`;
   return h + (ui.shopView === 'kitchen' ? vKitchen() : vList(ui.shopView === 'next' ? 1 : 0));
 }
 function vKitchen() {
-  const list = Object.entries(S.prices).sort((a, b) => a[1].name.localeCompare(b[1].name));
-  const need = needFor(today(), shopRange(0).end);
-  const row = ([k, p]) => { const on = hasIt(k); return `<button class="chip ${on ? 'on' : ''}" data-act="kit" data-k="${k}">${on ? '✓ ' : ''}${esc(p.name)}${on ? ` <small>${fmtQty(S.kitchen[k], p.unit)}</small>` : ''}</button>`; };
-  const sec = (t, f) => { const l = list.filter(f); return l.length ? `<div class="section-t">${t}</div><div class="card"><div class="chips">${l.map(row).join('')}</div></div>` : ''; };
-  return `<div class="tip" style="margin:8px 0">Tap what you have at home. Everything your plan needs that isn't ticked goes on the shopping list. Amounts go down by themselves when you mark meals as cooked.</div>` +
-    sec('Needed for your plan', ([k]) => need[k]) + sec('Other food', ([k]) => !need[k]) + `<button class="btn alt wide" data-act="newIng2">+ Add another ingredient</button>`;
+  const all = Object.entries(S.prices).sort((a, b) => a[1].name.localeCompare(b[1].name)); const ask = Object.keys(S.guess).filter(k => hasIt(k)).length;
+  const row = ([k, p]) => {
+    const have = hasIt(k), want = onList(k); const sub = [p.keep ? '' : have ? (S.guess[k] ? 'about ' : '') + homeQty(k) : want ? '' : 'none', want ? 'on your list' : ''].filter(Boolean).join(' · ');
+    return `<div class="item"><div class="grow" role="button" data-act="item" data-k="${k}">${esc(p.name)}${sub ? `<div class="small ${want ? 'late' : 'muted'}">${sub}</div>` : ''}</div>` +
+      (have && p.keep ? `<button class="btn ghost sm" data-act="item" data-k="${k}">✓ Have</button>` : have && S.guess[k] ? `<button class="btn alt sm" data-act="item" data-k="${k}">How much?</button>`
+        : have ? `<div class="yn"><button data-act="less" data-k="${k}" aria-label="Less ${esc(p.name)}">−</button><button data-act="more" data-k="${k}" aria-label="More ${esc(p.name)}">+</button></div>`
+          : `<div class="yn"><button data-act="item" data-k="${k}">Have</button><button class="${want ? 'no' : ''}" data-act="want" data-k="${k}">${want ? 'On list' : 'Need'}</button></div>`) + `</div>`; };
+  let h = `<div class="card"><div class="big">${all.filter(([k]) => hasIt(k)).length} things at home</div><div class="small muted">Amounts go down by themselves when you mark meals as cooked. For the rest, tap − when you finish one. When it runs out it goes on your shopping list.</div>${ask ? `<div class="small late" style="margin-top:6px">${ask} amounts are my guess. Tap “How much?” to fix them.</div>` : ''}</div>`;
+  CATS.forEach((c, n) => {
+    const l = all.filter(([k]) => !S.never[k] && (CAT_OF[k] === undefined ? CATS.length - 1 : CAT_OF[k]) === n); if (!l.length) return;
+    const open = ui.cat === n; l.sort((a, b) => hasIt(b[0]) - hasIt(a[0]));
+    h += `<div class="card list"><button class="row" style="width:100%;text-align:left;min-height:32px" data-act="cat" data-n="${n}" aria-expanded="${open}"><b class="grow">${c}</b><span class="small muted">${l.filter(([k]) => hasIt(k)).length} of ${l.length} ${open ? '▴' : '▾'}</span></button>${open ? l.map(row).join('') : ''}</div>`;
+  });
+  const nv = all.filter(([k]) => S.never[k]);
+  if (nv.length) h += `<div class="section-t">Things I don't buy</div><div class="card"><div class="small muted" style="margin-bottom:8px">The plan leaves these out. Tap one to bring it back.</div><div class="chips">${nv.map(([k, p]) => `<button class="chip" data-act="unnever" data-k="${k}">${esc(p.name)}</button>`).join('')}</div></div>`;
+  return h + `<button class="btn alt wide" data-act="newIng2">+ Add something else</button>`;
 }
 function vList(off) {
   const sl = shopList(off);
-  let h = `<div class="card"><div class="row"><div class="grow"><b>${nice(sl.start)} – ${nice(sl.end)}</b><div class="small muted">${sl.buying.length} things to buy</div></div><div style="text-align:right"><div class="big">${K(sl.total)}</div><div class="small muted">${off ? 'estimate' : 'in basket ' + K(sl.ticked)}</div></div></div></div>`;
+  let h = `<div class="card"><div class="row"><div class="grow"><b>${nice(sl.start)} – ${nice(sl.end)}</b><div class="small muted">${sl.buying.length} things to buy</div></div><div style="text-align:right"><div class="big">${K(sl.total)}</div><div class="small muted">${off ? 'estimate' : 'in basket ' + K(sl.ticked)}</div></div></div>${sl.buying.some(i => !i.p.price) ? '<div class="small muted" style="margin-top:6px">' + sl.buying.filter(i => !i.p.price).length + ' things have no price yet, so the real total is higher.</div>' : ''}</div>`;
   if (!off && !Object.keys(S.kitchen).length) h += `<div class="card hero"><div class="big">What do you already have?</div><div class="small muted" style="margin:4px 0 10px">Tick it once and the app remembers. Your list gets shorter and cheaper.</div><button class="btn wide" data-act="shopView" data-v="kitchen">Check my kitchen</button></div>`;
   const row = i => { const on = !!i.bought;
-    return `<div class="item ${on ? 'done' : ''}">${off ? '' : `<button class="check ${on ? 'on' : ''}" data-act="tick" data-k="${i.k}" aria-label="In basket">${on ? '✓' : ''}</button>`}<div class="grow">${esc(i.p.name)}<div class="small muted">${esc(packText(i))} · need ${fmtQty(i.q, i.p.unit)}${i.have > 0 && !on ? ', have ' + fmtQty(i.have, i.p.unit) : ''}</div></div>
-      <button class="price small" data-act="price" data-k="${i.k}">${K(i.cost)} ✎</button>${off || on ? '' : `<button class="btn alt sm" data-act="have" data-k="${i.k}">Have it</button>`}</div>`; };
-  const big = sl.buying.filter(i => i.p.shop === 'big'), small = sl.buying.filter(i => i.p.shop !== 'big');
+    return `<div class="item ${on ? 'done' : ''}">${off ? '' : `<button class="check ${on ? 'on' : ''}" data-act="tick" data-k="${i.k}" aria-label="In basket">${on ? '✓' : ''}</button>`}<div class="grow">${esc(i.p.name)}<div class="small muted">${esc(packText(i))}${i.p.home ? '' : ' · need ' + fmtQty(i.q, i.p.unit)}${i.have > 0 && !on ? ', have ' + fmtQty(i.have, i.p.unit) : ''}${i.p.at ? ' · ' + esc(i.p.at) : ''}</div></div>
+      <button class="price small" data-act="price" data-k="${i.k}">${priceText(i.p, i.packs)} ✎</button>${off || on ? '' : `<button class="btn alt sm" data-act="have" data-k="${i.k}">Have it</button>`}</div>`; };
+  const home = sl.buying.filter(i => i.p.home), big = sl.buying.filter(i => !i.p.home && i.p.shop === 'big'), small = sl.buying.filter(i => !i.p.home && i.p.shop !== 'big');
   if (big.length) h += `<div class="section-t">🏬 Big shop (Chipiku / Sana) · ${K(big.reduce((s, i) => s + i.cost, 0))}</div><div class="card list">${big.map(row).join('')}</div>`;
   if (small.length) h += `<div class="section-t">🏪 Small shop / market · ${K(small.reduce((s, i) => s + i.cost, 0))}</div><div class="card list">${small.map(row).join('')}</div>`;
+  if (home.length) h += `<div class="section-t">🧼 Cleaning, bathroom and house${home.some(i => i.cost) ? ' · ' + K(home.reduce((s, i) => s + i.cost, 0)) : ''}</div><div class="card list">${home.map(row).join('')}</div>`;
   if (off) return h + `<div class="small muted" style="margin:8px 4px">This is a look ahead. It moves to your shopping list when the time comes.</div>`;
   if (sl.extras.length) h += `<div class="section-t">➕ Extras</div><div class="card list">` + sl.extras.map(e => `<div class="item ${e.done ? 'done' : ''}"><button class="check ${e.done ? 'on' : ''}" data-act="tickX" data-id="${e.id}">${e.done ? '✓' : ''}</button><div class="grow">${esc(e.name)}</div><span class="price small">${K(e.price)}</span><button class="btn ghost sm" data-act="delX" data-id="${e.id}">✕</button></div>`).join('') + `</div>`;
   h += `<div class="row" style="margin:8px 0"><input id="xname" placeholder="Add something else (e.g. soap)"><input id="xprice" type="number" inputmode="numeric" placeholder="K" style="width:90px"><button class="btn" data-act="addX">Add</button></div>`;
   const got = sl.items.filter(i => !i.short && !i.bought);
   if (got.length) h += `<div class="section-t">✓ Already at home (tap if it's finished)</div><div class="card"><div class="chips">${got.map(i => `<button class="chip" data-act="dont" data-k="${i.k}">${esc(i.p.name)}</button>`).join('')}</div></div>`;
   h += `<div class="row" style="margin:14px 0"><button class="btn alt grow" data-act="shareList">Share list</button><button class="btn orange grow" data-act="doneShop">Done shopping</button></div>`;
-  return h + `<div class="small muted" style="margin:0 4px 10px">Prices are estimates. Tap a price to put in what you really paid and the app remembers it.</div>`;
+  return h + `<div class="small muted" style="margin:0 4px 10px">A price with ~ is a guess. The others are what you really paid. Tap a price to change it.</div>`;
 }
 function packText(i) {
   const p = i.p;
@@ -631,7 +674,7 @@ function videoSheet(link) {
    <label class="f">Link</label><input id="vLink" value="${esc(link || '')}" placeholder="https://youtu.be/...">
    <div id="vMsg" class="small muted" style="margin-top:8px"></div><button class="btn wide" style="margin-top:12px" data-act="getVideo">Get the recipe</button>`);
 }
-const WORDS = { rice: /\brice\b/, oil: /\boil\b/, salt: /\bsalt\b/, sugar: /\bsugar\b/, eggs: /\beggs?\b/, bread: /\bbread\b/, milk: /\bmilk\b/, tomato: /\btomato(es)?\b(?! paste| puree)/, tpaste: /tomato (paste|puree)/, onion: /\bonions?\b/, garlic: /\bgarlic\b/, pepper: /(bell|green|red|yellow) peppers?|capsicum/, carrot: /\bcarrots?\b/, cabbage: /\bcabbage\b/, potatoes: /(?<!sweet )\bpotato(es)?\b/, sweetpot: /sweet potato/, banana: /\bbananas?\b/, chicken: /\bchicken\b(?! (stock|broth|bouillon|cube))/, mince: /\bminced?\b (beef|meat)|(beef|meat) mince|ground beef/, beef: /\bbeef\b(?! (stock|broth|mince|cube))/, pork: /\bpork\b/, beans: /(?<!green )\bbeans\b/, soya: /soya? (chunks|pieces)/, spaghetti: /spaghetti/, macaroni: /macaroni|penne|\bpasta\b/, noodles: /noodles/, flour: /\bflour\b/, bakingp: /baking powder/, yeast: /\byeast\b/, margarine: /margarine|\bbutter\b/, cheese: /\bcheese\b|cheddar/, curry: /\bcurry\b/, cubes: /stock cube|bouillon|royco|knorr|seasoning cube/, pbutter: /peanut butter/, groundnuts: /groundnuts|\bpeanuts\b/, ufa: /maize (meal|flour)|\bnsima\b/, rape: /\brape\b|sukuma/, tea: /\btea\b/ };
+const WORDS = { rice: /\brice\b/, oil: /\boil\b/, salt: /\bsalt\b/, sugar: /\bsugar\b/, eggs: /\beggs?\b/, bread: /\bbread\b/, milk: /\bmilk\b/, tomato: /\btomato(es)?\b(?! paste| puree)/, tpaste: /tomato (paste|puree)/, onion: /\bonions?\b/, garlic: /\bgarlic\b/, pepper: /(bell|green|red|yellow) peppers?|capsicum/, carrot: /\bcarrots?\b/, cabbage: /\bcabbage\b/, potatoes: /(?<!sweet )\bpotato(es)?\b/, sweetpot: /sweet potato/, banana: /\bbananas?\b/, chicken: /\bchicken\b(?! (stock|broth|bouillon|cube))/, mince: /\bminced?\b (beef|meat)|(beef|meat) mince|ground beef/, goat: /\bgoat\b/, beef: /\bbeef\b(?! (stock|broth|mince|cube))/, pork: /\bpork\b/, beans: /(?<!green )\bbeans\b/, soya: /soya? (chunks|pieces)/, spaghetti: /spaghetti/, macaroni: /macaroni|penne|\bpasta\b/, noodles: /noodles/, flour: /\bflour\b/, bakingp: /baking powder/, yeast: /\byeast\b/, margarine: /margarine|\bbutter\b/, cheese: /\bcheese\b|cheddar/, curry: /\bcurry\b/, cubes: /stock cube|bouillon|royco|knorr|seasoning cube/, pbutter: /peanut butter/, groundnuts: /groundnuts|\bpeanuts\b/, ufa: /maize (meal|flour)|\bnsima\b/, rape: /\brape\b|sukuma/, tea: /\btea\b/ };
 const typical = k => { const q = DEFAULT_RECIPES.flatMap(r => r.ing.filter(i => i[0] === k).map(i => i[1])).sort((a, b) => a - b); return q.length ? q[Math.floor(q.length / 2)] : 1; };
 function draftFromVideo(v, link) {
   const title = (v.title || '').replace(/#\S+/g, '').replace(/\s+/g, ' ').trim(); const text = (v.title + '\n' + (v.desc || '')).toLowerCase();
@@ -664,7 +707,7 @@ function prefsSheet() {
   const yes = (n, t) => `<button class="chip ${s[n] ? 'on' : ''}" data-act="prefB" data-n="${n}">${t}</button>`;
   sheet(`<h3>My food</h3><div class="small muted">Every plan follows this.</div>
    <label class="f">Main foods</label>${chips('bases', [['rice', 'Rice'], ['pasta', 'Pasta and noodles'], ['potato', 'Potatoes'], ['nsima', 'Nsima']])}
-   <label class="f">Proteins</label>${chips('prots', [['chicken', 'Chicken and eggs'], ['meat', 'Beef and pork'], ['beans', 'Beans and soya'], ['fish', 'Fish']])}
+   <label class="f">Proteins</label>${chips('prots', [['chicken', 'Chicken and eggs'], ['meat', 'Beef, goat and pork'], ['beans', 'Beans and soya'], ['fish', 'Fish']])}
    <label class="f">Kitchen</label><div class="chips">${yes('fridge', 'Fridge')}${yes('oven', 'Oven')}</div>
    <label class="f">Cooking for how many people?</label><div class="chips">${[1, 2, 3, 4, 5, 6].map(n => `<button class="chip ${s.people === n ? 'on' : ''}" data-act="people" data-v="${n}">${n}</button>`).join('')}</div>
    <button class="btn wide" style="margin-top:16px" data-act="savePrefs">Make my plan</button>`);
@@ -680,7 +723,7 @@ function editRecipe(id) {
 }
 function drawEditor() {
   const r = draft;
-  const opts = sel => Object.entries(S.prices).sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([k, p]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(p.name)} (${p.unit})</option>`).join('') + `<option value="__new">+ New ingredient…</option>`;
+  const opts = sel => Object.entries(S.prices).filter(([k, p]) => k === sel || !(p.home || S.never[k])).sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([k, p]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(p.name)} (${p.unit})</option>`).join('') + `<option value="__new">+ New ingredient…</option>`;
   overlay(`<header class="top"><button class="iconbtn" data-act="closeOverlay">✕</button><h1>${r.isNew ? 'New recipe' : 'Edit recipe'}</h1><button class="btn" data-act="saveRecipe">Save</button></header><main>
    <div class="card"><div class="row"><input id="eEmoji" value="${esc(r.emoji)}" style="width:64px;text-align:center;font-size:22px"><input id="eName" placeholder="Recipe name" value="${esc(r.name)}"></div>
    <label class="f">Meal</label><div class="chips">${SLOTS.map(m => `<button class="chip ${r.meals.includes(m) ? 'on' : ''}" data-act="eMeal" data-m="${m}">${m === 'lunch' ? 'Lunch / lunch box' : m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div>
@@ -714,6 +757,13 @@ function priceSheet(k, ws) {
   <label class="f">Where you buy it</label><div class="chips"><button class="chip ${p.shop === 'big' ? 'on' : ''}" data-act="pShop" data-v="big">Big shop</button><button class="chip ${p.shop !== 'big' ? 'on' : ''}" data-act="pShop" data-v="small">Small shop / market</button></div>
   <button class="btn wide" style="margin-top:14px" data-act="savePrice" data-k="${k}">Save price</button>`);
 }
+function itemSheet(k) {
+  const p = P(k), u = p.inv || p.unit; const word = u === 'pc' ? 'how many' : u === 'kg' ? 'kg' : u === 'L' ? 'litres' : fmtQty(2, u).slice(2); const q = Math.round((S.kitchen[k] || 0) / per(p) * 100) / 100;
+  sheet(`<h3>${esc(p.name)}</h3><label class="f" for="iQty">At home (${word})</label><input id="iQty" type="number" inputmode="decimal" min="0" step="any" value="${hasIt(k) ? q : 1}">
+   <label class="f" for="iPrice">Price per ${esc(p.packName)} (K)${p.at ? ' · paid at ' + esc(p.at) : p.price ? ' · a guess' : ''}</label><input id="iPrice" type="number" inputmode="numeric" min="0" value="${p.price || ''}" placeholder="Not known yet">
+   <button class="btn wide" style="margin-top:14px" data-act="saveItem" data-k="${k}">Save</button>
+   <div class="row" style="margin-top:8px"><button class="btn alt grow" data-act="want" data-k="${k}">${onList(k) ? 'Take off my list' : 'Put on my list'}</button><button class="btn danger" data-act="never" data-k="${k}">I don't buy this</button></div>`);
+}
 function ingredientSheet(fromEditor) {
   sheet(`<h3>New ingredient</h3>
    <label class="f">Name</label><input id="niName" placeholder="e.g. Okra">
@@ -726,7 +776,7 @@ function ingredientSheet(fromEditor) {
 }
 function priceBook() {
   overlay(`<header class="top"><button class="iconbtn" data-act="settings">‹</button><h1>Prices</h1><button class="btn sm" data-act="newIng">+ Add</button></header><main id="pricebook"><div class="card list">` +
-    Object.entries(S.prices).sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([k, p]) => `<div class="item" data-act="price" data-k="${k}"><div class="grow">${esc(p.name)}<div class="small muted">${esc(p.packName)} · ${p.shop === 'big' ? 'big shop' : 'small shop'}${p.staple ? ' · pantry' : ''}</div></div><div class="price">${K(p.price)}</div></div>`).join('') + `</div></main>`);
+    Object.entries(S.prices).sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([k, p]) => `<div class="item" data-act="price" data-k="${k}"><div class="grow">${esc(p.name)}<div class="small muted">${esc(p.packName)} · ${p.at ? 'paid at ' + esc(p.at) : p.price ? 'guess' : p.shop === 'big' ? 'big shop' : 'small shop'}</div></div><div class="price">${priceText(p)}</div></div>`).join('') + `</div></main>`);
 }
 
 // ---------------------------------------------------------------- chore editor
@@ -957,7 +1007,17 @@ const ACTIONS = {
   ingHave: d => { setHave(d.k, true, +d.qty); save(); render(); recipeSheet(d.id, true); },
   ingNeed: d => { setHave(d.k, false, +d.qty); save(); render(); recipeSheet(d.id, true); toast(P(d.k).name + ' is on your shopping list.'); },
   ingAll: d => { let n = 0; R(d.id).ing.forEach(i => { const q = i.q * S.settings.people; if (!hasIt(i.k, q)) { S.manual[i.k] = Math.max(S.manual[i.k] || 0, q); n++; } }); save(); render(); recipeSheet(d.id, true); toast(n ? n + ' things on your shopping list.' : 'You have everything.'); },
-  kit: d => { setHave(d.k, !hasIt(d.k)); save(); render(); },
+  cat: d => { ui.cat = ui.cat === +d.n ? -1 : +d.n; render(); },
+  item: d => itemSheet(d.k),
+  saveItem: d => {
+    const v = $('#iQty').value, q = +v; if (v === '' || !(q >= 0)) { toast('Type an amount, 0 or more.'); return; } const p = S.prices[d.k];
+    setQty(d.k, q * per(p)); const c = +$('#iPrice').value || 0; if (c !== p.price) { p.price = c; p.paid = c > 0; delete p.at; } save(); closeSheet(); render(); toast('Saved.');
+  },
+  more: d => { setQty(d.k, (S.kitchen[d.k] || 0) + stepOf(P(d.k))); save(); render(); },
+  less: d => { const had = S.kitchen[d.k] || 0; setQty(d.k, had - stepOf(P(d.k))); if (!S.kitchen[d.k]) { wantIt(d.k); toast(P(d.k).name + ' is finished. It is on your shopping list.'); } save(); render(); },
+  want: d => { if (onList(d.k)) delete S.manual[d.k]; else wantIt(d.k); save(); closeSheet(); render(); },
+  never: d => { S.never[d.k] = 1; S.kitchen[d.k] = 0; delete S.manual[d.k]; delete S.guess[d.k]; dropNever(); save(); closeSheet(); render(); toast('Left out from now on.'); },
+  unnever: d => { delete S.never[d.k]; save(); render(); toast(P(d.k).name + ' is back.'); },
   dont: d => { setHave(d.k, false); save(); render(); toast('Back on the list.'); },
   newIng2: () => ingredientSheet(false),
   goPlan: () => { ui.mealView = 'week'; setTab('meals'); },
@@ -1008,13 +1068,13 @@ const ACTIONS = {
   },
   price: d => priceSheet(d.k),
   pShop: (d, el) => { el.parentNode.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === el)); },
-  savePrice: d => { const p = S.prices[d.k]; p.price = +$('#pPrice').value || 0; const on = $('#sheet .chip.on'); if (on) p.shop = on.dataset.v; save(); closeSheet(); if ($('#pricebook')) priceBook(); else render(); toast('Price saved.'); },
+  savePrice: d => { const p = S.prices[d.k]; const c = +$('#pPrice').value || 0; if (c !== p.price) { p.price = c; delete p.at; } p.paid = c > 0; const on = $('#sheet .chip.on'); if (on) p.shop = on.dataset.v; save(); closeSheet(); if ($('#pricebook')) priceBook(); else render(); toast('Price saved.'); },
   prices: () => { readSettings(); save(); priceBook(); },
   newIng: () => ingredientSheet(false),
   saveIng: d => {
     const name = $('#niName').value.trim(); if (!name) { toast('Type a name.'); return; }
     const k = 'i' + uid();
-    S.prices[k] = { name, unit: $('#niUnit').value, pack: +$('#niPack').value || 1, packName: $('#niPackName').value.trim() || 'each', price: +$('#niPrice').value || 0, shop: $('#niShop').value, staple: $('#niStaple').checked };
+    S.prices[k] = { name, unit: $('#niUnit').value, pack: +$('#niPack').value || 1, packName: $('#niPackName').value.trim() || 'each', price: +$('#niPrice').value || 0, shop: $('#niShop').value, staple: $('#niStaple').checked, paid: +$('#niPrice').value > 0 };
     save(); closeSheet();
     if (d.from === '1' && draft) { const bad = draft.ing.findIndex(i => i.k === '__new'); if (bad >= 0) draft.ing[bad].k = k; else draft.ing.push({ k, q: 1 }); drawEditor(); }
     else if ($('#overlay').classList.contains('show')) priceBook(); else render();
@@ -1032,7 +1092,7 @@ const ACTIONS = {
       <label class="f">Where</label><select id="dsWhere"><option>Chipiku</option><option>Sana</option><option>Small shop</option><option>Market</option><option>Other</option></select>
       <button class="btn wide" style="margin-top:12px" data-act="saveShop">Save</button>`);
   },
-  saveShop: () => { const amt = +$('#dsAmt').value || 0; if (amt > 0) S.spends.push({ id: uid(), date: key(today()), amount: amt, where: $('#dsWhere').value, note: 'Weekly shop' }); S.bought = {}; S.manual = {}; S.extras = S.extras.filter(e => !e.done); save(); closeSheet(); toast('Saved ' + K(amt) + ' to food money.'); render(); },
+  saveShop: () => { const amt = +$('#dsAmt').value || 0; if (amt > 0) S.spends.push({ id: uid(), date: key(today()), amount: amt, where: $('#dsWhere').value, note: 'Weekly shop' }); for (const k in S.bought) delete S.manual[k]; S.bought = {}; S.extras = S.extras.filter(e => !e.done); save(); closeSheet(); toast('Saved ' + K(amt) + ' to food money.'); render(); },
   addSpend: () => { const amt = +$('#spAmt').value || 0; if (!amt) { toast('Type the amount.'); return; } S.spends.push({ id: uid(), date: key(today()), amount: amt, where: $('#spWhere').value, note: $('#spNote').value.trim() }); save(); render(); toast('Added.'); },
   delSpend: d => { S.spends = S.spends.filter(s => s.id !== d.id); save(); render(); },
   exportCsv: () => { const rows = [['Date', 'Where', 'Note', 'Amount (MWK)']].concat(S.spends.slice().sort((a, b) => a.date.localeCompare(b.date)).map(s => [s.date, s.where, s.note || '', s.amount])); const csv = rows.map(r => r.map(x => '"' + String(x).replace(/"/g, '""') + '"').join(',')).join('\n'); if (A) call('saveFile', csv, 'food-spending.csv', 'text/csv'); else { navigator.clipboard && navigator.clipboard.writeText(csv); toast('Copied as CSV.'); } },
