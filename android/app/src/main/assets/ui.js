@@ -194,9 +194,10 @@ function vMoney(s) {
 }
 // ---------------------------------------------------------------- receipts
 let rec = null;
-window.onReceiptBusy = () => { closeSheet(); closeOverlay(); ui.shop = 'list'; setTab('shop'); sheet('<h3>Reading the receipt</h3><p>This takes a few seconds.</p>'); };
+window.onReceiptBusy = () => { closeSheet(); closeOverlay(); ui.shop = 'list'; setTab('shop'); sheet('<h3>Reading the receipt</h3><p>This takes a few seconds. The very first time it needs internet and can take a minute or two.</p>'); };
 window.onReceipt = function (json) {
-  let j; try { j = JSON.parse(json); } catch (e) { j = { error: 1 }; } if (j.error || !(j.lines || []).length) { sheet(`<h3>I couldn't read it</h3><p>Lay the receipt flat in good light and fill the picture with it. Take a long receipt in two photos.</p><button class="btn c w" data-act="receipt">Try again</button>`); return; }
+  let j; try { j = JSON.parse(json); } catch (e) { j = { error: 1 }; } if (j.error === 2) { sheet('<h3>Not ready yet</h3><p>The first receipt needs internet, so your phone can fetch the part that reads text. Connect and try again. After that it works offline.</p><button class="btn c w" data-act="receipt">Try again</button>'); return; }
+  if (j.error || !(j.lines || []).length) { sheet(`<h3>I couldn't read it</h3><p>Lay the receipt flat in good light and fill the picture with it. Take a long receipt in two photos.</p><button class="btn c w" data-act="receipt">Try again</button>`); return; }
   const r = parseReceipt(receiptRows(j.lines)); if (!r.items.length) { window.onReceipt('{"error":1}'); return; }
   rec = { shop: r.shop, total: r.total, stock: true, food: false, items: r.items.map(i => { const k = matchItem(i.name, S.prices); return { ...i, k: k || '', on: true }; }) }; closeSheet(); drawReceipt();
 };

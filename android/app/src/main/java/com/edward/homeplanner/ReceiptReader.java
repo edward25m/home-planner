@@ -6,7 +6,11 @@ import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
 import android.graphics.Point;
 import android.net.Uri;
+import android.util.Log;
 
+import com.google.android.gms.common.moduleinstall.ModuleInstall;
+import com.google.android.gms.common.moduleinstall.ModuleInstallClient;
+import com.google.android.gms.common.moduleinstall.ModuleInstallRequest;
 import com.google.android.gms.tasks.Tasks;
 import com.google.mlkit.vision.common.InputImage;
 import com.google.mlkit.vision.text.Text;
@@ -37,6 +41,7 @@ final class ReceiptReader {
         try {
             Bitmap b = load(c, uri);
             if (b == null) return "{\"error\":1}";
+            if (!ready(c, r)) return "{\"error\":2}";
             // Receipts are often photographed sideways, and the photo doesn't say so. Keep the turn that shows the most prices.
             Text best = null;
             int top = -1;
@@ -50,8 +55,17 @@ final class ReceiptReader {
                 if (n > top) { top = n; best = x; }
             }
             return json(best);
-        } catch (Throwable e) { return "{\"error\":1}"; }
+        } catch (Throwable e) { Log.w("homeplanner", "receipt", e); return "{\"error\":1}"; }
         finally { r.close(); }
+    }
+
+    /** The first time, the phone fetches the reading part once. After that it works without internet. */
+    private static boolean ready(Context c, TextRecognizer r) throws Exception {
+        ModuleInstallClient m = ModuleInstall.getClient(c);
+        if (Tasks.await(m.areModulesAvailable(r)).areModulesAvailable()) return true;
+        Tasks.await(m.installModules(ModuleInstallRequest.newBuilder().addApi(r).build()));
+        for (int i = 0; i < 60; i++) { if (Tasks.await(m.areModulesAvailable(r)).areModulesAvailable()) return true; Thread.sleep(2000); }
+        return false;
     }
 
     private static double tilt(Text.Line l) {
