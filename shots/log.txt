@@ -1,0 +1,7 @@
+105
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<ma
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<ma
+{"v":5,"settings":{"name":"Edward","foodBudget":150000,"outCost":3000,"people":1,"fridge":true,"oven":true,"bases":["rice","pasta","potato"],"prots":["chicken","meat","beans"],"leave":"06:30","eatBW":
+-rw-r--r-- 1 runner runner 45874208 Jan  1 11:57 new.apk
