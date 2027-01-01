@@ -1,0 +1,10 @@
+121
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<ma
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<ma
+{"v":5,"settings":{"name":"Edward","foodBudget":150000,"outCost":3000,"people":1,"fridge":true,"oven":true,"bases":["rice","pasta","potato"],"prots":["chicken","meat","beans"],"leave":"06:30","eatBW":
+01-01 11:53:36.154   523  1285 I ActivityManager: Process com.google.android.gms.persistent (pid 1423) has died: fg  BTOP
+01-01 11:53:36.155   523  1285 I ActivityManager: Killing 5442:com.edward.homeplanner/u0a192 (adj 0): depends on provider com.google.android.gms/.fonts.provider.FontsProvider in dying proc com.google.android.gms.persistent (adj -10000)
+01-01 11:53:36.180   523  2410 I ActivityManager: Process com.google.android.gms (pid 1455) has died: fg  BTOP
+-rw-r--r-- 1 runner runner 2538493 Jan  1 11:51 new.apk
