@@ -9,7 +9,7 @@ function toast(msg, undo) {
   clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), undo ? 5000 : 2600);
 }
 const snap = () => JSON.stringify(S);
-const undoTo = before => () => { S = JSON.parse(before); save(); render(); toast('Undone.'); };
+const undoTo = before => () => { S = JSON.parse(before); save(); render(); if ($('#overlay .store')) storeMode(); toast('Undone.'); };
 function setTab(t) { ui.tab = t; ui.day = ''; render(); window.scrollTo(0, 0); }
 function paintBars() { const c = TABS[ui.tab]; document.documentElement.style.setProperty('--c', c[0]); document.documentElement.style.setProperty('--k', c[1]); document.documentElement.toggleAttribute('data-dark', !!S.settings.dark); call('bars', c[0], S.settings.dark ? '#271C18' : '#FFFFFF'); }
 function head(title, sub, extra = '') { $('#head').innerHTML = `<div class="top"><h1>${esc(title)}</h1><button class="round" data-act="settings" aria-label="Settings">${ic('gear')}</button></div>${sub ? `<p>${esc(sub)}</p>` : ''}${extra}`; }
@@ -148,9 +148,27 @@ function itemSheet(k) {
    <label class="f" for="iQty">At home (${esc(qWord(p))})</label><input id="iQty" type="number" inputmode="decimal" min="0" step="any" value="${have ? q : ''}" placeholder="0">
    <div class="row"><div class="grow"><label class="f" for="iPrice">Price, ${esc(p.packName)}</label><input id="iPrice" type="number" inputmode="numeric" min="0" value="${p.price || ''}" placeholder="Not known"></div><div class="grow"><label class="f" for="iAt">Shop</label>${shopSelect('iAt', p.at)}</div></div>
    ${p.price && !p.paid ? '<small style="margin-top:6px">This price is a guess. Save it with a shop to make it real.</small>' : ''}
-   <button class="btn c w" data-act="saveItem" data-k="${k}">Save</button><button class="btn o w" data-act="want" data-k="${k}">${onList(k) ? 'Take it off my list' : 'Put it on my list'}</button>
+   <button class="btn c w" data-act="saveItem" data-k="${k}">Save</button>${p.keep ? '' : `<button class="btn o w" data-act="buy" data-k="${k}">I bought some</button>`}<button class="btn o w" data-act="want" data-k="${k}">${onList(k) ? 'Take it off my list' : 'Put it on my list'}</button>
    ${hi.length ? `<h2>What you paid</h2>${hi.slice(0, 12).map(x => `<div class="l two"><span><b>${esc(x.at || 'Shop not saved')}</b><small>${x.d ? nice(parse(x.d)) + ' ' + x.d.slice(0, 4) : 'From your earlier receipts'}${x.z && x.z !== p.packName ? ', ' + esc(x.z) : ''}</small></span><span class="t">${K(x.p)}</span></div>`).join('')}${shops.length > 1 ? `<small style="margin-top:8px">Lowest last price: ${(m => esc(m.at) + ' at ' + K(m.p))(shops.map(s => same.find(x => x.at === s)).sort((a, b) => a.p - b.p)[0])}.</small>` : ''}` : ''}
    <button class="btn red w" data-act="never" data-k="${k}">I don't buy this</button>`);
+}
+// Bought more or less than a full pack: type what you paid or how much you got, and the other one fills itself in.
+const loose = k => { const p = P(k); return p.unit === 'kg' && p.pack <= 1 && !['cheese', 'margarine', 'spaghetti', 'macaroni', 'popcorn', 'phala'].includes(k); };
+const r2 = x => String(Math.round(x * 1000) / 1000);
+function buySheet(k, from) {
+  const p = P(k), i = from ? shopList(0).items.find(x => x.k === k) : null, packs = i && i.packs || 0, ticked = from && S.bought[k], a = per(p);
+  sheet(`<div class="row"><div class="pic">${thing(k)}</div><div class="grow"><h3>${esc(p.name)}</h3><small>How much did you buy?</small></div></div>
+   <label class="f" for="buP">Price for ${esc(p.packName)}</label><input id="buP" type="number" inputmode="decimal" min="0" step="any" value="${p.price || ''}" placeholder="Not known">
+   <div class="row"><div class="grow"><label class="f" for="buM">I paid (K)</label><input id="buM" type="number" inputmode="decimal" min="0" step="any" value="${packs && p.price ? Math.round(packs * p.price) : ''}"></div><div class="grow"><label class="f" for="buQ">I got (${esc(qWord(p))})</label><input id="buQ" type="number" inputmode="decimal" min="0" step="any" value="${packs ? r2(packs * p.pack / a) : ''}"></div></div>
+   <small style="margin-top:6px">Type what you paid and I work out how much you got, or the other way round.</small>
+   <label class="f" for="buA">Shop</label>${shopSelect('buA', p.at)}
+   ${from || p.home ? '' : on01('buF', true, 'Add it to food money')}
+   <button class="btn c w" data-act="saveBuy" data-k="${k}" data-from="${from || ''}">${from ? 'Put in the basket' : 'Save'}</button>${ticked ? `<button class="btn red w" data-act="tick" data-k="${k}" data-off="1">I didn't buy it</button>` : ''}`);
+  $('#buM').dataset.k = k;
+}
+function buyMath(id) {
+  const p = P($('#buM').dataset.k), a = per(p), pr = +$('#buP').value, m = +$('#buM').value, q = +$('#buQ').value; if (!(pr > 0)) return;
+  if (id === 'buQ') $('#buM').value = q > 0 ? Math.round(q * a / p.pack * pr) : ''; else $('#buQ').value = m > 0 ? r2(m / pr * p.pack / a) : '';
 }
 const SHOPS = ['Chipiku', 'Sana', 'Game', 'Shoprite', 'Market', 'Small shop', 'Other'];
 const shopSelect = (id, v) => `<select id="${id}"><option value="">Not sure</option>${(SHOPS.includes(v) || !v ? SHOPS : [v, ...SHOPS]).map(s => `<option ${s === v ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>`;
@@ -183,9 +201,9 @@ function fixSheet(id) {
 
 // ---------------------------------------------------------------- shop
 function shopLine(i) {
-  const big = i.p.home ? 2 : i.p.shop === 'big' ? 0 : 1; return { ...i, g: big, sub: packText(i) + (i.p.at ? ', ' + i.p.at : i.p.price ? ', price is a guess' : ''), pr: i.p.price ? (i.p.paid ? '' : '~') + K(i.cost) : 'Add price' };
+  const big = i.p.home ? 2 : i.p.shop === 'big' ? 0 : 1; return { ...i, g: big, sub: packText(i) + (i.p.price && !i.p.paid ? ', price is a guess' : i.p.at ? ', ' + i.p.at : ''), pr: i.p.price ? (i.p.paid ? '' : '~') + K(i.cost) : 'Add price' };
 }
-function packText(i) { const p = i.p; if (p.packName === 'each') return String(i.packs); if (p.pack === 1 && /^(head|bunch|loaf|1 kg|1 L)$/.test(p.packName)) return fmtQty(i.packs, p.unit); return i.packs > 1 ? i.packs + ' x ' + p.packName : p.packName; }
+function packText(i) { const p = i.p; if (Math.abs(i.packs - Math.round(i.packs)) > 1e-6) return p.inv ? fmtQty(i.packs, p.inv) : fmtQty(i.packs * p.pack, p.unit); if (p.packName === 'each') return String(i.packs); if (p.pack === 1 && /^(head|bunch|loaf|1 kg|1 L)$/.test(p.packName)) return fmtQty(i.packs, p.unit); return i.packs > 1 ? i.packs + ' x ' + p.packName : p.packName; }
 const GROUPS = ['Food, big shop', 'Food, market or small shop', 'For the house'];
 function vShop() {
   const s = seg('shop', [['list', 'List'], ['next', 'Next week'], ['money', 'Food money']]); if (ui.shop === 'money') return vMoney(s);
@@ -405,7 +423,8 @@ window.onBackupLoaded = function (text) {
 
 // ---------------------------------------------------------------- what the buttons do
 document.addEventListener('input', e => {
-  const t = e.target; if (t.id === 'rq') { ui.q = t.value; const p = t.selectionStart; render(); const n = $('#rq'); n.focus(); n.setSelectionRange(p, p); }
+  const t = e.target; if (/^bu[PMQ]$/.test(t.id)) buyMath(t.id);
+  if (t.id === 'rq') { ui.q = t.value; const p = t.selectionStart; render(); const n = $('#rq'); n.focus(); n.setSelectionRange(p, p); }
 });
 document.addEventListener('change', e => {
   const t = e.target; if (t.dataset.ing !== undefined && draft) { readEditor(); if (t.value === '__new') newItemSheet('recipe'); else drawEditor(); }
@@ -469,8 +488,17 @@ const ACTIONS = {
   bill: d => billSheet(d.id, d.name), saveBill: d => { const name = val('bName'), day = Math.min(31, Math.max(1, Math.round(num('bDay')) || 1)); if (!name) { toast('Give it a name.'); return; } const t = today(), b = S.bills.find(x => x.id === d.id); if (b) Object.assign(b, { name, amount: num('bAmt'), day }); else { const nb = { id: 'b' + uid(), name, amount: num('bAmt'), day, paid: {}, from: key(t).slice(0, 7) }; if (billDay(nb, t.getFullYear(), t.getMonth()) < t) nb.from = key(new Date(t.getFullYear(), t.getMonth() + 1, 1)).slice(0, 7); S.bills.push(nb); } finish('Saved. I remind you 3 days before.'); },
   delBill: d => { const before = snap(); S.bills = S.bills.filter(b => b.id !== d.id); save(); closeSheet(); render(); toast('Deleted.', undoTo(before)); }, payBill: d => { const before = snap(); setDone(d.d, 'bill:' + d.id, true); render(); toast('Paid.', undoTo(before)); },
   fix: d => fixSheet(d.id), saveFix: d => { const name = val('fName'); if (!name) { toast('What is it?'); return; } const o = { name, kind: $('#fKind').value, cost: num('fCost') }, f = S.fixes.find(x => x.id === d.id); if (f) Object.assign(f, o); else S.fixes.push({ id: 'f' + uid(), ...o, done: '' }); finish('Saved.'); }, delFix: d => { S.fixes = S.fixes.filter(f => f.id !== d.id); finish('Deleted.'); }, fixDone: d => { const f = S.fixes.find(x => x.id === d.id); f.done = f.done ? '' : key(today()); finish(f.done ? 'Done.' : ''); },
-  tick: d => { const k = d.k, p = P(k); if (S.bought[k]) { S.kitchen[k] = Math.max(0, (S.kitchen[k] || 0) - S.bought[k] * p.pack); delete S.bought[k]; } else { const i = shopList(0).items.find(x => x.k === k); S.bought[k] = i.packs; S.kitchen[k] = (S.kitchen[k] || 0) + i.packs * p.pack; if (!S.use[k]) S.use[k] = { s: key(today()), n: 0 }; } save(); render(); if (d.store) storeMode(); },
-  price: d => { const p = P(d.k); sheet(`<h3>${esc(p.name)}</h3><label class="f" for="pP">Price, ${esc(p.packName)}</label><input id="pP" type="number" inputmode="numeric" min="0" value="${p.price || ''}"><label class="f" for="pA">Shop</label>${shopSelect('pA', p.at)}<button class="btn c w" data-act="savePrice" data-k="${d.k}">Save</button>`); }, savePrice: d => { addPrice(d.k, num('pP'), $('#pA').value); finish('Saved.'); },
+  buy: d => buySheet(d.k, d.from),
+  saveBuy: d => {
+    const k = d.k, p = P(k), before = snap(), m = num('buM'), at = $('#buA').value; let pr = num('buP'), q = num('buQ') * per(p); if (!q) { toast(pr ? 'Type what you paid or how much you got.' : 'Type how much you got.'); return; }
+    if (!pr && m) pr = Math.round(m / q * p.pack); if (pr && (pr !== p.price || !p.paid || at !== (p.at || ''))) addPrice(k, pr, at);
+    const add = x => { S.kitchen[k] = Math.max(0, (S.kitchen[k] || 0) + x); if (S.kitchen[k] < 1e-6) S.kitchen[k] = 0; }; delete S.never[k]; if (!S.use[k]) S.use[k] = { s: key(today()), n: 0 };
+    if (d.from) { if (S.bought[k]) add(-S.bought[k] * p.pack); S.bought[k] = m && pr ? m / pr : q / p.pack; add(S.bought[k] * p.pack); finish(); if ($('#overlay .store')) storeMode(); toast(p.name + ', ' + fmtQty(q / per(p), p.inv || p.unit) + ' in the basket.', undoTo(before)); return; }
+    const paid = m || q / p.pack * pr, food = $('#buF') && $('#buF').checked && paid; add(q); if (!onList(k)) delete S.manual[k]; if (food) S.spends.push({ id: uid(), date: key(today()), amount: Math.round(paid), where: at || 'Food shopping', note: p.name });
+    finish(); toast(fmtQty(q / per(p), p.inv || p.unit) + ' added to House' + (food ? ', ' + K(paid) + ' to food money.' : '.'), undoTo(before));
+  },
+  tick: d => { const k = d.k, p = P(k); if (!d.off && loose(k)) { buySheet(k, 'list'); return; } if (d.off) closeSheet(); if (S.bought[k]) { S.kitchen[k] = Math.max(0, (S.kitchen[k] || 0) - S.bought[k] * p.pack); delete S.bought[k]; } else { const i = shopList(0).items.find(x => x.k === k); S.bought[k] = i.packs; S.kitchen[k] = (S.kitchen[k] || 0) + i.packs * p.pack; if (!S.use[k]) S.use[k] = { s: key(today()), n: 0 }; } save(); render(); if (d.store || (d.off && $('#overlay .store'))) storeMode(); },
+  price: d => { const p = P(d.k); sheet(`<h3>${esc(p.name)}</h3><label class="f" for="pP">Price, ${esc(p.packName)}</label><input id="pP" type="number" inputmode="numeric" min="0" value="${p.price || ''}"><label class="f" for="pA">Shop</label>${shopSelect('pA', p.at)}<button class="btn c w" data-act="savePrice" data-k="${d.k}">Save the price</button><button class="btn o w" data-act="buy" data-from="list" data-k="${d.k}">I bought a different amount</button>`); }, savePrice: d => { addPrice(d.k, num('pP'), $('#pA').value); finish('Saved.'); },
   addX: () => { const n = val('xname'); if (!n) return; const k = Object.keys(S.prices).find(x => P(x).name.toLowerCase() === n.toLowerCase()); if (k) wantIt(k); else S.extras.push({ id: uid(), name: n, price: 0, done: false }); save(); render(); }, tickX: d => { const e = S.extras.find(x => x.id === d.id); e.done = !e.done; save(); render(); if (d.store) storeMode(); }, delX: d => { const before = snap(); S.extras = S.extras.filter(x => x.id !== d.id); save(); render(); toast('Removed.', undoTo(before)); },
   store: () => storeMode(), whats: () => { const t = shareText(); if (A) call('whatsapp', t); else { try { navigator.clipboard.writeText(t); } catch (e) {} toast('List copied.'); } },
   limit: () => sheet(`<h3>Spending limit</h3><p>I warn you when the list or your basket goes over this.</p><input id="lim" type="number" inputmode="numeric" min="0" value="${S.settings.shopLimit || ''}" placeholder="No limit" aria-label="Limit"><button class="btn c w" data-act="saveLimit">Save</button>`), saveLimit: () => { S.settings.shopLimit = num('lim'); finish('Saved.'); },
