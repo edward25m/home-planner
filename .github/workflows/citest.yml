@@ -4,6 +4,7 @@ permissions: { contents: write }
 jobs:
   try:
     runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { v: [play, built] } }
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -11,6 +12,8 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
+      - if: matrix.v == 'built'
+        run: sed -i "s#com.google.android.gms:play-services-mlkit-text-recognition:19.0.0#com.google.mlkit:text-recognition:16.0.1#" android/app/build.gradle
       - run: cd android && GITHUB_RUN_NUMBER=900 gradle assembleRelease --no-daemon --stacktrace
       - run: cp android/app/build/outputs/apk/release/app-release.apk new.apk && curl -sL -o old.apk https://github.com/edward25m/home-planner/releases/download/v1.0.6/HomePlanner.apk && ls -la *.apk
       - run: |
@@ -19,4 +22,4 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_5, disable-animations: true, script: bash ci/run.sh }
       - if: always()
-        run: git config user.name ci && git config user.email ci@x && git checkout -B ci-shots && git add -f shots && git commit -qm shots && git push -f origin ci-shots
+        run: git config user.name ci && git config user.email ci@x && git checkout -B ci-shots-${{ matrix.v }} && git add -f shots && git commit -qm shots && git push -f origin ci-shots-${{ matrix.v }}
