@@ -1,0 +1,63 @@
+# Photo credits
+
+All photos come from Wikimedia Commons. They were cropped and made smaller for the app. Each crop keeps the licence of its photo.
+
+- nsimacabbage.webp: [Ugali and cabbage.jpg](https://commons.wikimedia.org/wiki/File:Ugali_and_cabbage.jpg) by Mark Skipper, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)
+- relishes.webp: [Nsima Relishes.JPG](https://commons.wikimedia.org/wiki/File:Nsima_Relishes.JPG) by Jpatokal, [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/)
+- nsimabeans.webp: [Africa ugali and beans.jpg](https://commons.wikimedia.org/wiki/File:Africa_ugali_and_beans.jpg) by Moseslukyamuzi, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- nsimachicken.webp: [Ugali, Maharage & Kuku.JPG](https://commons.wikimedia.org/wiki/File:Ugali%2C_Maharage_%26_Kuku.JPG) by RVRikhye, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- nsimabeef.webp: [Ugali with beef and sauce.JPG](https://commons.wikimedia.org/wiki/File:Ugali_with_beef_and_sauce.JPG) by Chen Hualin, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
+- nsimastew.webp: [Ugali, beef and vegetables.jpg](https://commons.wikimedia.org/wiki/File:Ugali%2C_beef_and_vegetables.jpg) by Mcokakafr, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- ricebeans.webp: [A Plate of Rice Served with Beans Stew.jpg](https://commons.wikimedia.org/wiki/File:A_Plate_of_Rice_Served_with_Beans_Stew.jpg) by Uthman salma, CC0
+- beefstew.webp: [Beef stew with potatoes and carrots - Massachusetts.jpg](https://commons.wikimedia.org/wiki/File:Beef_stew_with_potatoes_and_carrots_-_Massachusetts.jpg) by Daderot, CC0
+- ricechicken.webp: [White rice and stew with chicken.jpg](https://commons.wikimedia.org/wiki/File:White_rice_and_stew_with_chicken.jpg) by Halima Waziri, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- pilau.webp: [Pilau Rice (Mixed Spiced Rice) & Beef.jpg](https://commons.wikimedia.org/wiki/File:Pilau_Rice_(Mixed_Spiced_Rice)_%26_Beef.jpg) by Jordan808, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- friedrice.webp: [Egg Fried rice.jpg](https://commons.wikimedia.org/wiki/File:Egg_Fried_rice.jpg) by Anna Ekambaram, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- plainrice.webp: [Fried Rice 1 (Eggs & Vegetables).jpg](https://commons.wikimedia.org/wiki/File:Fried_Rice_1_(Eggs_%26_Vegetables).jpg) by Gary Dee, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- spagmince.webp: [Spaghetti Bolognese Lokal K.jpg](https://commons.wikimedia.org/wiki/File:Spaghetti_Bolognese_Lokal_K.jpg) by Superbass, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
+- chipsegg.webp: [A Chips with Fried Egg and Sauce.jpg](https://commons.wikimedia.org/wiki/File:A_Chips_with_Fried_Egg_and_Sauce.jpg) by Isah Ali Umar, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- maccheese.webp: [Flickr stuart spivack 173603796--Macaroni and cheese.jpg](https://commons.wikimedia.org/wiki/File:Flickr_stuart_spivack_173603796--Macaroni_and_cheese.jpg) by Stuart Spivack, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/)
+- noodlecabbage.webp: [Instant noodles with cabbage egg and carrot.jpg](https://commons.wikimedia.org/wiki/File:Instant_noodles_with_cabbage_egg_and_carrot.jpg) by David, Public domain
+- eggstomato.webp: [Shakshuka by Calliopejen1.jpg](https://commons.wikimedia.org/wiki/File:Shakshuka_by_Calliopejen1.jpg) by Calliopejen1, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
+- omelette.webp: [Bread-Omelette & Tea.jpg](https://commons.wikimedia.org/wiki/File:Bread-Omelette_%26_Tea.jpg) by Twit Rajat, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- mandasi.webp: [Bowl of mandazi.jpg](https://commons.wikimedia.org/wiki/File:Bowl_of_mandazi.jpg) by ChildofMidnight, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)
+- cabbagepotato.webp: [Cabbage with Potatoes Curry - Kolkata 2011-03-05 1911.JPG](https://commons.wikimedia.org/wiki/File:Cabbage_with_Potatoes_Curry_-_Kolkata_2011-03-05_1911.JPG) by Biswarup Ganguly, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
+- goatrice.webp: [Nigerian goat meat stew with jasmine rice.jpg](https://commons.wikimedia.org/wiki/File:Nigerian_goat_meat_stew_with_jasmine_rice.jpg) by Honeybee5512, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- tomatorice.webp: [Tomato Rice.jpg](https://commons.wikimedia.org/wiki/File:Tomato_Rice.jpg) by Nikunj Gupta, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- eggcurry.webp: [Spicy Anda Curry.jpg](https://commons.wikimedia.org/wiki/File:Spicy_Anda_Curry.jpg) by Ambahadur9 / onlybestrecipes.com, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- scones.webp: [Plain filled scone jam first.jpg](https://commons.wikimedia.org/wiki/File:Plain_filled_scone_jam_first.jpg) by Tangerinedream7, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- frenchtoast.webp: [French toast, NYC style (49400228023).jpg](https://commons.wikimedia.org/wiki/File:French_toast%2C_NYC_style_(49400228023).jpg) by Mig Gilbert, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/)
+- maccabbage.webp: [Macaroni casserole and shredded cabbage at home.jpg](https://commons.wikimedia.org/wiki/File:Macaroni_casserole_and_shredded_cabbage_at_home.jpg) by JIP, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- popcorn.webp: [Popcorn in a bowl.jpg](https://commons.wikimedia.org/wiki/File:Popcorn_in_a_bowl.jpg) by Ziongarage, CC0
+- nuts.webp: [Roasted peanuts in a bowl.jpg](https://commons.wikimedia.org/wiki/File:Roasted_peanuts_in_a_bowl.jpg) by Chandapiwa Malema, CC0
+- toast.webp: [Butter Toast.jpg](https://commons.wikimedia.org/wiki/File:Butter_Toast.jpg) by Gannu03, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
+- porridge.webp: [Bowl of porridge with spoon.jpg](https://commons.wikimedia.org/wiki/File:Bowl_of_porridge_with_spoon.jpg) by Keypunch, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
+- porkpotato.webp: [07940 Pork goulash, fried potato, cucumber salad.jpg](https://commons.wikimedia.org/wiki/File:07940_Pork_goulash%2C_fried_potato%2C_cucumber_salad.jpg) by Silar, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
+- chickenpasta.webp: [Chicken, bell pepper, and tomato sauce on penne, with garlic and black pepper - Massachusetts.jpg](https://commons.wikimedia.org/wiki/File:Chicken%2C_bell_pepper%2C_and_tomato_sauce_on_penne%2C_with_garlic_and_black_pepper_-_Massachusetts.jpg) by Daderot, CC0
+- cheesetoast.webp: [Grilled cheese sandwich.jpg](https://commons.wikimedia.org/wiki/File:Grilled_cheese_sandwich.jpg) by Maggie Hoffman, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)
+- pancakes.webp: [Stack of pancakes.jpg](https://commons.wikimedia.org/wiki/File:Stack_of_pancakes.jpg) by Maame1Yaa, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- beefcurry.webp: [Beef curry rice 003.jpg](https://commons.wikimedia.org/wiki/File:Beef_curry_rice_003.jpg) by Ocdp, CC0
+- beeffriedrice.webp: [Singapore Beef Fried Rice by Banej.jpg](https://commons.wikimedia.org/wiki/File:Singapore_Beef_Fried_Rice_by_Banej.jpg) by Banej, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
+- beefmash.webp: [Beef stew (13499700243).jpg](https://commons.wikimedia.org/wiki/File:Beef_stew_(13499700243).jpg) by George Alexander Ishida Newman, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)
+- eggnoodle.webp: [A plate of instant noodles topped with a fried egg.jpg](https://commons.wikimedia.org/wiki/File:A_plate_of_instant_noodles_topped_with_a_fried_egg.jpg) by পাপৰি বৰা, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- soyarice.webp: [Plain Rice with Soya Chunks.JPG](https://commons.wikimedia.org/wiki/File:Plain_Rice_with_Soya_Chunks.JPG) by Mdsmds0, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- mincetoast.webp: [Mince on toast.jpg](https://commons.wikimedia.org/wiki/File:Mince_on_toast.jpg) by Sgroey, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- bananabread.webp: [Loaf of banana date bread with a slice cut off.jpg](https://commons.wikimedia.org/wiki/File:Loaf_of_banana_date_bread_with_a_slice_cut_off.jpg) by Whitney, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)
+- spagtomato.webp: [Spaghetti in Spicy Tomato Sauce with Smoked Fish ready to eat.jpg](https://commons.wikimedia.org/wiki/File:Spaghetti_in_Spicy_Tomato_Sauce_with_Smoked_Fish_ready_to_eat.jpg) by NiferO, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- s_onion.webp: [Chopped onions on a cutting board with knife.jpg](https://commons.wikimedia.org/wiki/File:Chopped_onions_on_a_cutting_board_with_knife.jpg) by HungryHuy, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)
+- s_fryonion.webp: [Frying onion.JPG](https://commons.wikimedia.org/wiki/File:Frying_onion.JPG) by Dnor, Public domain
+- s_fry.webp: [Frying onion and tomatoes.JPG](https://commons.wikimedia.org/wiki/File:Frying_onion_and_tomatoes.JPG) by Dnor, Public domain
+- s_boil.webp: [Water boiling in a pot on a stove.jpg](https://commons.wikimedia.org/wiki/File:Water_boiling_in_a_pot_on_a_stove.jpg) by Tomwsulcer, CC0
+- s_rice.webp: [Basmati rice in pot.jpg](https://commons.wikimedia.org/wiki/File:Basmati_rice_in_pot.jpg) by Anselm Schüler, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- s_pasta.webp: [Spaghetti-cooking.jpg](https://commons.wikimedia.org/wiki/File:Spaghetti-cooking.jpg) by Eloquence, Public domain
+- s_mince.webp: [Cooked Argentine ground beef with onions and spices for taco filling.jpg](https://commons.wikimedia.org/wiki/File:Cooked_Argentine_ground_beef_with_onions_and_spices_for_taco_filling.jpg) by Horacio Cambeiro, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
+- s_potato.webp: [Solstice morning home fries in pan.jpg](https://commons.wikimedia.org/wiki/File:Solstice_morning_home_fries_in_pan.jpg) by Infrogmation of New Orleans, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/)
+- s_whisk.webp: [Eggs before whisking.jpg](https://commons.wikimedia.org/wiki/File:Eggs_before_whisking.jpg) by Umasoyee, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- s_fryegg.webp: [A pan of frying egg.jpg](https://commons.wikimedia.org/wiki/File:A_pan_of_frying_egg.jpg) by NiferO, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- s_stew.webp: [Meat stew cooks in a pot over an outdoor fire while a person stirs it.jpg](https://commons.wikimedia.org/wiki/File:Meat_stew_cooks_in_a_pot_over_an_outdoor_fire_while_a_person_stirs_it.jpg) by Shixart1985, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)
+- s_nsima.webp: [A lady cooking Ugali.jpg](https://commons.wikimedia.org/wiki/File:A_lady_cooking_Ugali.jpg) by Rwebogora, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- s_cabbage.webp: [Large Container of Shredded Cabbage and Carrots for Coleslaw.jpg](https://commons.wikimedia.org/wiki/File:Large_Container_of_Shredded_Cabbage_and_Carrots_for_Coleslaw.jpg) by Johnnybam, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- s_beans.webp: [Red beans cooking in a pot, New Orleans.jpg](https://commons.wikimedia.org/wiki/File:Red_beans_cooking_in_a_pot%2C_New_Orleans.jpg) by Infrogmation of New Orleans, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/)
+- s_boilegg.webp: [2020-04-27 12 10 35 Nine Medium Grade A Chicken Eggs from Hillandale Farms boiling in a pot of water in the Franklin Farm section of Oak Hill, Fairfax County, Virginia.jpg](https://commons.wikimedia.org/wiki/File:2020-04-27_12_10_35_Nine_Medium_Grade_A_Chicken_Eggs_from_Hillandale_Farms_boiling_in_a_pot_of_water_in_the_Franklin_Farm_section_of_Oak_Hill%2C_Fairfax_County%2C_Virginia.jpg) by Famartin, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- s_tomato.webp: [Diced Tomatoes.jpg](https://commons.wikimedia.org/wiki/File:Diced_Tomatoes.jpg) by Alabama Extension, CC0
+- s_box.webp: [Meal prep food container (43991880552).jpg](https://commons.wikimedia.org/wiki/File:Meal_prep_food_container_(43991880552).jpg) by Ella Olsson, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)

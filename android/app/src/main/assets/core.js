@@ -48,15 +48,15 @@ function fresh() {
     ing: r.ing.map(([k, q]) => ({ k, q })), steps: r.steps.map(s => (s.ns ? { t: s.t, mins: s.mins || 0, ns: true } : { t: s.t, mins: s.mins || 0 }))
   }));
   return {
-    v: 5,
+    v: 6,
     settings: {
       name: 'Edward', foodBudget: 150000, outCost: 3000, shopLimit: 0, dark: false,
-      people: 1, fridge: null, oven: true, bases: ['rice', 'pasta', 'potato'], prots: ['chicken', 'meat', 'beans'], leave: '06:30', eatBW: '08:30', eatLW: '12:30', bakeTime: '14:00', choreStart: '09:30',
-      prepDays: [0, 3], prepTime: '19:00', prepTimeOff: '17:30', shopDay: 6, shopTime: '09:00', cookTime: '19:00', nightTime: '20:30', quick: 20,
+      people: 1, fridge: null, oven: true, bases: ['rice', 'pasta', 'potato', 'nsima'], prots: ['chicken', 'meat', 'beans'], leave: '06:30', eatBW: '08:30', eatLW: '12:30', bakeTime: '14:00', choreStart: '09:30',
+      prepDays: [0, 3], prepTime: '19:00', prepTimeOff: '17:30', shopDay: 6, shopTime: '13:00', cookTime: '19:00', nightTime: '20:30', quick: 90,
       reminders: true, remCook: true, remNight: true, remChore: true, remShop: true
     },
     prices: JSON.parse(JSON.stringify(DEFAULT_PRICES)), recipes,
-    plan: {}, cooked: {}, prepDone: {}, batchOn: {}, batchOff: {}, caught: '', guests: {}, off: {}, work: {},
+    plan: {}, instead: {}, busy: [{ d: 6, a: '08:00', b: '12:00' }], cooked: {}, prepDone: {}, batchOn: {}, batchOff: {}, caught: '', guests: {}, off: {}, work: {},
     never: {}, guess: {}, kitchen: {}, bought: {}, manual: {}, extras: [], used: {}, tasks: [], ticks: {},
     hist: {}, use: {}, trip: {}, spends: [], bills: [], fixes: [],
     chores: JSON.parse(JSON.stringify(CHORES5)), choreDone: {}
@@ -73,7 +73,7 @@ function bringUpToDate() {
   if (v < 2) { for (const r of f.recipes) if (!S.recipes.find(x => x.id === r.id)) S.recipes.push(r); S.recipes.forEach(r => { if (r.sum === undefined) { r.sum = ''; r.vt = ''; } }); S.plan = {}; S.kitchen = {}; }
   for (const k of Object.keys(f)) if (S[k] === undefined) S[k] = f[k];
   for (const k of Object.keys(f.settings)) if (S.settings[k] === undefined) S.settings[k] = f.settings[k];
-  if (v < 4) upgrade4(f); if (v < 5) upgrade5(f); S.v = 5;
+  if (v < 4) upgrade4(f); if (v < 5) upgrade5(f); if (v < 6) upgrade6(f); S.v = 6;
 }
 // Version 4: real prices from receipts, and everything at home counted on 1 January 2027.
 function upgrade4(f) {
@@ -102,6 +102,15 @@ function upgrade5(f) {
   const t = today(); for (const k in S.plan) { const d = parse(k), p = S.plan[k]; if (d < t) continue; for (const sl of SLOTS) if (!(p.m && p.m[sl]) && !(S.cooked[k] || {})[sl]) delete p[sl]; }
   S.caught = key(t); for (let i = 1; i < 4; i++) S.batchOff[key(addDays(t, -i))] = S.prepDone[key(addDays(t, -i))] ? 0 : 1; // old cooking days are not owed
   for (const k in S.kitchen) if (S.kitchen[k] > 0 && !S.use[k]) S.use[k] = { s: key(t), n: 0 };
+}
+// Version 6: every meal counts, not only quick ones. Prices nearer to real ones, and what he said is at home.
+function upgrade6(f) {
+  const s = S.settings; s.quick = 90; if (!s.bases.includes('nsima')) s.bases.push('nsima'); if (s.shopDay === 6 && s.shopTime === '09:00') s.shopTime = '13:00';
+  for (const r of f.recipes) if (MORE6.some(q => q.id === r.id) && !S.recipes.some(x => x.id === r.id)) S.recipes.push(r);
+  const sp = S.prices.spaghetti; for (const k in GUESS6) { const p = S.prices[k]; if (p && !p.paid && p.price === OLD5[k]) p.price = k === 'macaroni' && sp && sp.paid ? sp.price : GUESS6[k]; }
+  if (!S.prices.bread.paid) addPrice('bread', 4800, '');
+  for (const [k, q] of [['tomato', 6], ['onion', 6], ['cabbage', 1]]) { if (!hasIt(k)) { S.kitchen[k] = q; S.guess[k] = 1; S.use[k] = { s: key(today()), n: 0 }; } delete S.manual[k]; delete S.never[k]; }
+  wipe(nextShop(), addDays(today(), 28)); // meals before the next shop stay, so he sees what each one is missing
 }
 let saveTimer, chorePlan = null;
 function save() {
@@ -146,7 +155,7 @@ function batchDay(d, slot) {
 function covered(d, slot) {
   const id = getMeal(d, slot), r = R(id); if (!r) return null;
   if (r.bake) { let x = d, n = 0; while (n < r.keeps - 1 && getMeal(addDays(x, -1), slot) === id) { x = addDays(x, -1); n++; } return n ? x : null; }
-  if (!r.prep || (S.plan[key(d)].f || {})[slot]) return null; const b = batchDay(d, slot); if (!b) return null;
+  if (!boxable(r) || (S.plan[key(d)].f || {})[slot]) return null; const b = batchDay(d, slot); if (!b) return null;
   return b < today() && !S.prepDone[key(b)] ? null : b;
 }
 function isReady(d, slot) { const c = covered(d, slot); if (!c) return false; return R(getMeal(d, slot)).bake ? done(c, slot) : !!S.prepDone[key(c)]; }
@@ -157,12 +166,14 @@ function prepSession(b) {
   const mins = list.length ? Math.round(list[0].r.mins + list.slice(1).reduce((s, x) => s + x.r.mins * 0.4, 0)) : 0;
   return { b, list, boxes, portions: list.reduce((s, x) => s + x.n, 0), mins };
 }
+// Nsima is made fresh, so those dishes don't go into lunch boxes.
+const boxable = r => r.prep && baseOf(r) !== 'nsima';
 const dayList = l => l.map(d => DAYS[d.getDay()]).join(', ').replace(/, ([^,]*)$/, ' and $1');
 function prepSteps(sess) {
   const steps = [], need = {};
   sess.list.forEach(({ r, n }) => r.ing.forEach(i => { need[i.k] = (need[i.k] || 0) + i.q * n; }));
   steps.push({ t: 'Get these out on the counter:\n' + Object.entries(need).map(([k, q]) => P(k).name + ', ' + fmtQty(q, P(k).unit)).join('\n'), small: true });
-  sess.list.forEach(({ r, n }, i) => { if (sess.list.length > 1) steps.push({ t: (i ? 'While that cooks, start ' : 'Start with ') + r.name + ' (' + n + ' portions).' }); r.steps.forEach(s => { if (!s.ns) steps.push({ t: s.t, mins: s.mins, tag: r.name }); }); });
+  sess.list.forEach(({ r, n }, i) => { if (sess.list.length > 1) steps.push({ t: (i ? 'While that cooks, start ' : 'Start with ') + r.name + ' (' + n + ' portions).' }); r.steps.forEach(s => { if (!s.ns) steps.push({ t: s.t, mins: s.mins, tag: r.name, rid: r.id }); }); });
   const b = sess.boxes.length;
   steps.push({ t: b ? 'Eat your supper. Put the rest into ' + b + ' lunch box' + (b > 1 ? 'es' : '') + ' for ' + dayList(sess.boxes) + ', spread thin so it cools fast. Into the fridge within 1 hour.' + (b > 2 ? '\n\nIf you have a freezer, freeze the ' + DAYS_LONG[sess.boxes[b - 1].getDay()] + ' box and move it to the fridge the night before.' : '') + '\n\nHeat each box until it is steaming hot all through.' : 'Eat your supper. Cool what is left fast and put it in the fridge within 1 hour.' });
   return steps;
@@ -212,10 +223,6 @@ const homeQty = k => { const p = P(k); return fmtQty((S.kitchen[k] || 0) / per(p
 const stepOf = p => p.inv ? p.pack : p.unit === 'kg' ? Math.min(0.5, p.pack) : 1;
 function setQty(k, q) { q = Math.max(0, q); if (!S.use[k] && q > 0) S.use[k] = { s: key(today()), n: 0 }; if (q < 1e-6) q = 0; S.kitchen[k] = q; delete S.guess[k]; if (!onList(k)) delete S.manual[k]; }
 const priceText = (p, n) => p.price ? (p.paid ? '' : '~') + K(p.price * (n || 1)) : 'Add price';
-function dropNever() {
-  for (const k in S.plan) { const d = parse(k); if (d < today()) continue; const p = S.plan[k]; for (const s of SLOTS) { const r = R(p[s]); if (r && r.ing.some(i => S.never[i.k]) && !(p.m && p.m[s]) && !(S.cooked[k] || {})[s] && !isReady(d, s)) delete p[s]; } }
-  ensurePlan();
-}
 function setHave(k, yes, q) {
   delete S.guess[k]; if (yes) delete S.never[k];
   if (yes) { const n = needFor(today(), shopRange(0).end)[k] || 0; setQty(k, Math.max(S.kitchen[k] || 0, n, q || 0, P(k).pack)); delete S.manual[k]; }
@@ -239,19 +246,29 @@ function allowed(r, slot) {
   if (r.ing.some(i => S.never[i.k]) || protsOf(r).some(p => !s.prots.includes(p))) return false;
   const b = baseOf(r); return slot === 'breakfast' || slot === 'snack' || !b || s.bases.includes(b);
 }
-// Picks the dish eaten longest ago, avoiding the same base or protein as its neighbours. Short cooking times win.
+// ---- what is missing at home
+const EXTRA_WORD = { pepper: 'pepper', curry: 'curry', carrot: 'carrot', garlic: 'garlic', gravy: 'gravy' };
+const canSkip = (r, k) => EXTRA_OK.includes(k) && !(EXTRA_WORD[k] && r.name.toLowerCase().includes(EXTRA_WORD[k])) || k === 'milk' && r.ing.some(i => i.k === 'tea' || i.k === 'phala');
+const lackOf = (r, n, left = S.kitchen) => r.ing.filter(i => (left[i.k] || 0) < i.q * n - 1e-6 && !canSkip(r, i.k));
+// The next time he shops. Meals before that have to come from what is at home.
+function nextShop() { const t = today(); let n = (S.settings.shopDay - t.getDay() + 7) % 7; if (!n && ((S.ticks[key(t)] || {}).shop || new Date().getHours() >= 17)) n = 7; return addDays(t, n); }
+function fromHome(d, slot) { const s = nextShop(); return d < s || (key(d) === key(s) && (slot === 'breakfast' || slot === 'lunch')); }
+const potSize = (d, slot) => { const b = batchDay(d, slot); if (!b) return ppl(d, slot); let n = ppl(b, 'supper'); for (let i = 1; i <= 3; i++) { const x = addDays(b, i), c = batchDay(x, 'lunch'); if (c && key(c) === key(b)) n += ppl(x, 'lunch'); } return n; };
+const luck = (d, slot, r) => hashId(key(d) + slot + r.id) % 1000 / 1000;
+// Picks the dish eaten longest ago, avoiding the same base or protein as its neighbours, and things at home before things to buy.
 function choose(d, slot, test, near = []) {
+  const home = fromHome(d, slot), used = needFor(today(), d), left = {}, n = potSize(d, slot); for (const k in S.kitchen) left[k] = Math.max(0, S.kitchen[k] - (used[k] || 0));
   const all = S.recipes.filter(r => allowed(r, slot)); const pool = all.filter(test); if (!pool.length) return null;
   const score = r => {
-    let v = Math.random() * 4 + r.mins / 15;
+    let v = Math.random() * 5 + r.mins / 40 + lackOf(r, r.bake ? r.keeps : n, left).length * (home ? 12 : 0.6);
     for (let i = -14; i <= 14; i++) { const p = S.plan[key(addDays(d, i))]; if (p && SLOTS.some(s => p[s] === r.id)) v += (slot === 'breakfast' || slot === 'snack') ? (Math.abs(i) < 2 ? 20 : 2) : Math.max(3, 22 - Math.abs(i)); }
     for (const n of near) if (n) { if (n.id === r.id) v += 100; if (baseOf(n) === baseOf(r)) v += 5; if (protsOf(n).some(p => protsOf(r).includes(p))) v += 4; }
     return v;
   };
   return pool.map(r => [score(r), r]).sort((a, b) => a[0] - b[0])[0][1];
 }
-const quickTest = d => r => !r.bake && r.mins <= (isWork(d) ? S.settings.quick : 40);
-const batchTest = b => r => r.prep && !r.bake && r.mins <= (isWork(b) ? 60 : 90);
+const quickTest = d => r => !r.bake && r.mins <= (isWork(d) ? S.settings.quick : Math.max(130, S.settings.quick));
+const batchTest = b => r => boxable(r) && !r.bake && r.mins <= (isWork(b) ? 70 : 130);
 // The dish already planned for a batch, so its lunch boxes match its supper.
 function batchDish(b) { for (let i = 0; i <= 3; i++) { const d = addDays(b, i), s = i ? 'lunch' : 'supper', r = R(getMeal(d, s)), c = covered(d, s); if (r && c && key(c) === key(b)) return r; } return null; }
 function fillDay(d) {
@@ -266,7 +283,46 @@ function fillDay(d) {
   }
 }
 // Keeps this week and the next two planned, without being asked.
-function ensurePlan() { if (S.settings.fridge === null) return; for (let i = 0; i < 21; i++) fillDay(addDays(today(), i)); }
+function ensurePlan() { if (S.settings.fridge === null) return; for (let i = 0; i < 21; i++) fillDay(addDays(today(), i)); homeCheck(); }
+// A planned meal that can't be cooked with what is at home gives its place to one that can. The planned one is remembered,
+// shown next to it, and comes back by itself when its ingredients are in the house.
+let shortOf = {};
+function homeCheck() {
+  const t = today(), tk = key(t), old = S.instead || {}, now = new Date().getHours(), left = { ...S.kitchen }; S.instead = {}; shortOf = {};
+  for (const u in old) {
+    const [dk, slot] = u.split('|'), e = old[u], d = parse(dk), p = S.plan[dk]; if (dk < tk || !p || p[slot] !== e.now || (p.m || {})[slot] || !R(e.id)) continue;
+    const b = batchDay(d, slot); if (done(d, slot) || isReady(d, slot) || (b && (S.prepDone[key(b)] || (slot === 'lunch' && done(b, 'supper'))))) { S.instead[u] = e; continue; }
+    p[slot] = e.id; p.f[slot] = e.f;
+  }
+  const use = (r, n) => r.ing.forEach(i => { left[i.k] = Math.max(0, (left[i.k] || 0) - i.q * n); }), seen = {};
+  for (let d = t, end = nextShop(); d <= end; d = addDays(d, 1)) for (const slot of SLOTS) {
+    const dk = key(d), u = dk + '|' + slot, r = R(getMeal(d, slot)); if (!r || seen[u] || S.instead[u] || done(d, slot) || isReady(d, slot) || !fromHome(d, slot)) continue;
+    if (dk === tk && now >= { breakfast: 11, lunch: 14, snack: 18, supper: 23 }[slot]) continue;
+    const c = covered(d, slot); if (c && key(c) !== dk) continue; if (slot === 'lunch' && isWork(d)) continue;
+    const cells = potOf(d, slot); cells.forEach(([x, s]) => { seen[key(x) + '|' + s] = 1; }); const size = m => cells.slice(0, m).reduce((a, [x, s]) => a + ppl(x, s), 0);
+    const lack = lackOf(r, size(cells.length), left); if (!lack.length) { use(r, size(cells.length)); continue; }
+    const miss = lack.map(i => i.k); cells.forEach(([x, s]) => { shortOf[key(x) + '|' + s] = miss; }); if (((S.plan[dk] || {}).m || {})[slot]) continue;
+    const s = subFor(d, slot, r, cells.length, size, left, (old[u] || {}).now); if (!s) continue;
+    cells.forEach(([x, sl], i) => { const k = key(x), p = S.plan[k], id = i < s.m ? s.r.id : 'out'; S.instead[k + '|' + sl] = { id: r.id, f: !!p.f[sl], now: id, miss }; p[sl] = id; p.f[sl] = s.m === 1 && !boxable(s.r); delete shortOf[k + '|' + sl]; });
+    use(s.r, size(s.m));
+  }
+}
+function subFor(d, slot, r, cells, size, left, was, not) {
+  const work = isWork(d), isT = key(d) === key(today()), recent = r => { let v = 0; for (let i = -3; i <= 3; i++) { const p = S.plan[key(addDays(d, i))]; if (i && p && SLOTS.some(s => p[s] === r.id)) v += 8 - Math.abs(i); } const y = R(getMeal(d, slot === 'supper' ? 'lunch' : 'supper')); return v + (y && y.id === r.id ? 20 : y && slot !== 'breakfast' && baseOf(y) === baseOf(r) ? 2 : 0); };
+  for (let m = cells; m > 0; m--) {
+    const ok = S.recipes.filter(x => x.id !== r.id && x.id !== not && allowed(x, slot) && !x.bake && !(x.night && isT) && (m === 1 || boxable(x)) && x.mins <= (slot === 'breakfast' ? (work ? 15 : 40) : work ? 90 : 130) && !lackOf(x, size(m), left).length);
+    if (!ok.length) continue; const keep = ok.find(x => x.id === was); if (keep) return { r: keep, m };
+    return { r: ok.map(x => [luck(d, slot, x) * 4 + x.mins / 40 + recent(x), x]).sort((a, b) => a[0] - b[0])[0][1], m };
+  }
+  return null;
+}
+// "I can get them": the planned meal is back for good and what it needs is on the list.
+function getPlanned(d, slot) {
+  const e = S.instead[key(d) + '|' + slot]; if (!e) return null; const r = R(e.id), pot = [];
+  for (const u in S.instead) { const [k, s] = u.split('|'), x = parse(k); if (S.instead[u].id === e.id && x >= d && dayDiff(d, x) <= 3 && !done(x, s)) pot.push([u, k, s]); }
+  pot.forEach(([u, k, s]) => { const p = S.plan[k]; p[s] = e.id; p.f[s] = S.instead[u].f; p.m = p.m || {}; p.m[s] = true; delete S.instead[u]; });
+  const n = pot.reduce((a, [, k, s]) => a + ppl(parse(k), s), 0); lackOf(r, n).forEach(i => { S.manual[i.k] = Math.max(S.manual[i.k] || 0, i.q * n); }); save(); return r;
+}
 function wipe(from, to, slots = SLOTS) { for (let d = from; d <= to; d = addDays(d, 1)) { const p = S.plan[key(d)]; if (!p || d < today()) continue; for (const s of slots) if (!(p.m && p.m[s]) && !done(d, s) && !isReady(d, s)) delete p[s]; } }
 function replan() { wipe(today(), addDays(today(), 28)); ensurePlan(); save(); }
 function dropNever() { for (const k in S.plan) { const d = parse(k), p = S.plan[k]; if (d < today()) continue; for (const s of SLOTS) { const r = R(p[s]); if (r && r.ing.some(i => S.never[i.k]) && !(p.m && p.m[s]) && !done(d, s) && !isReady(d, s)) delete p[s]; } } ensurePlan(); }
@@ -277,17 +333,22 @@ function potOf(d, slot) {
   if (!c) return [[d, slot]]; for (let i = 0; i <= 3; i++) { const x = addDays(c, i), s = i ? 'lunch' : 'supper'; if (getMeal(x, s) === id && covered(x, s) && key(covered(x, s)) === key(c) && !done(x, s)) out.push([x, s]); } return out;
 }
 function swapMeal(d, slot) {
-  if (isReady(d, slot)) return null; const cur = R(getMeal(d, slot)), pot = potOf(d, slot), c = covered(d, slot), batch = c && cur && !cur.bake;
+  if (isReady(d, slot)) return null; const u = key(d) + '|' + slot, e = S.instead[u];
+  if (e) { // swapping one that came from the cupboard gives another one from the cupboard
+    const cells = Object.keys(S.instead).filter(x => S.instead[x].id === e.id && S.instead[x].now === e.now && x >= u).map(x => x.split('|')).map(([k, s]) => [parse(k), s]), size = m => cells.slice(0, m).reduce((a, [x, s]) => a + ppl(x, s), 0), x = subFor(d, slot, R(e.id), cells.length, size, S.kitchen, '', e.now);
+    if (!x) return null; cells.forEach(([y, s], i) => { const k = key(y), id = i < x.m ? x.r.id : 'out'; S.instead[k + '|' + s].now = id; S.plan[k][s] = id; S.plan[k].f[s] = x.m === 1 && !boxable(x.r); }); save(); return x.r;
+  }
+  const cur = R(getMeal(d, slot)), pot = potOf(d, slot), c = covered(d, slot), batch = c && cur && !cur.bake;
   const r = choose(d, slot, x => (!cur || x.id !== cur.id) && (batch ? batchTest(c)(x) : cur && cur.bake ? x.bake : slot === 'breakfast' ? (isWork(d) ? !x.weekend && x.mins <= 15 : true) : slot === 'snack' ? !x.bake : quickTest(d)(x)), [cur]);
   if (!r) return null; pot.forEach(([x, s]) => setMeal(x, s, r.id, { fresh: !batch && slot !== 'snack' })); save(); return r;
 }
 // Put a dish you picked yourself into the plan. In a batch it fills the whole pot when it keeps well.
 function pickMeal(d, slot, id) {
-  const r = R(id), pot = potOf(d, slot), c = covered(d, slot) || batchDay(d, slot); const ok = r && r.prep && c && (c >= today() && !S.prepDone[key(c)]);
+  const r = R(id), pot = potOf(d, slot), c = covered(d, slot) || batchDay(d, slot); const ok = r && boxable(r) && c && (c >= today() && !S.prepDone[key(c)]);
   if (ok && pot.length > 1) pot.forEach(([x, s]) => setMeal(x, s, id, { mine: true })); else setMeal(d, slot, id, { mine: true, fresh: !ok }); save();
 }
 // The easiest supper: shortest first, and things already at home before things to buy.
-function easiest(d, not) { const miss = r => r.ing.filter(i => !hasIt(i.k, i.q * ppl(d, 'supper'))).length; return S.recipes.filter(r => allowed(r, 'supper') && !r.bake && r.mins <= 20 && r.id !== not).sort((a, b) => a.mins + miss(a) * 4 - b.mins - miss(b) * 4)[0]; }
+function easiest(d, not) { const miss = r => lackOf(r, ppl(d, 'supper')).length; return S.recipes.filter(r => allowed(r, 'supper') && !r.bake && r.mins <= 20 && r.id !== not).sort((a, b) => a.mins + miss(a) * 20 - b.mins - miss(b) * 20)[0]; }
 // Two cooking evenings in a row is too much, so a batch moved next to another one replaces it.
 function dropNext(d) { const x = addDays(d, 1); if (isPrepDay(x)) { S.batchOff[key(x)] = 1; delete S.batchOn[key(x)]; } }
 function moveBatch(from, to) {
@@ -303,7 +364,7 @@ function catchUp() {
   const t = today(), k = key(t); if (S.caught === k || S.settings.fridge === null) return; S.caught = k;
   for (let i = 2; i >= 1; i--) { const x = addDays(t, -i), xk = key(x); if (!isPrepDay(x) || S.prepDone[xk] || done(x, 'supper')) continue;
     const r = R(getMeal(x, 'supper')), had = isPrepDay(t); S.batchOff[xk] = 1; delete S.batchOn[xk]; if (!had) { S.batchOn[k] = 1; delete S.batchOff[k]; dropNext(t); }
-    wipe(t, addDays(t, 3), ['lunch', 'supper']); if (!had && r && r.prep && getMeal(t, 'supper') === undefined) setMeal(t, 'supper', r.id); }
+    wipe(t, addDays(t, 3), ['lunch', 'supper']); if (!had && r && boxable(r) && getMeal(t, 'supper') === undefined) setMeal(t, 'supper', r.id); }
   ensurePlan(); save();
 }
 function setOff(d, off) { const k = key(d); delete S.off[k]; delete S.work[k]; if (isWork(d) === off) (off ? S.off : S.work)[k] = 1; wipe(d, addDays(d, 3)); ensurePlan(); save(); }
@@ -315,7 +376,7 @@ function markCooked(d, slot, v = true) {
   S.cooked[k] = S.cooked[k] || {}; S.cooked[k][slot] = v;
 }
 function canCook() {
-  return S.recipes.filter(r => !r.ing.some(i => S.never[i.k])).map(r => ({ r, miss: r.ing.filter(i => !hasIt(i.k, i.q * S.settings.people)) })).filter(x => x.miss.length <= 2).sort((a, b) => a.miss.length - b.miss.length || a.r.mins - b.r.mins);
+  return S.recipes.filter(r => !r.ing.some(i => S.never[i.k])).map(r => ({ r, miss: lackOf(r, S.settings.people) })).sort((a, b) => a.miss.length - b.miss.length || a.r.mins - b.r.mins);
 }
 
 // ---------------------------------------------------------------- chores: a few small ones each day
@@ -350,20 +411,24 @@ const nowMins = () => { const n = new Date(); return n.getHours() * 60 + n.getMi
 function dayPlan(d) {
   const s = S.settings, out = [], dk = key(d), work = isWork(d), id = x => getMeal(d, x), r = x => R(getMeal(d, x)), up = n => Math.ceil(n / 5) * 5;
   const put = (a, mins, o) => { mins = up(mins); out.push({ a, b: a + mins, ...o }); return a + mins; };
+  // Hours he can't use on this weekday. A meal is ready before they start, or begins when they end.
+  const busy = S.busy.filter(x => +x.d === d.getDay()), free0 = (a, n) => { busy.forEach(x => { if (a < mm(x.b) && a + n > mm(x.a)) a = mm(x.b); }); return a; };
   const meal = (slot, a, mins, note) => put(a, mins, { type: 'meal', slot, id: id(slot), note });
-  const bf = r('breakfast'); if (bf) meal('breakfast', (work ? mm(s.leave) - 20 : mm(s.eatBW)) - up(bf.mins), bf.mins, 'cook'); else if (id('breakfast') === 'out') meal('breakfast', work ? 420 : mm(s.eatBW), 0, '');
+  let eatB = mm(s.eatBW); busy.forEach(x => { if (eatB > mm(x.a) && eatB <= mm(x.b)) eatB = mm(x.a) - 15; });
+  const bf = r('breakfast'); if (bf) meal('breakfast', (work ? mm(s.leave) - 20 : eatB) - up(bf.mins), bf.mins, 'cook'); else if (id('breakfast') === 'out') meal('breakfast', work ? 420 : mm(s.eatBW), 0, '');
   const lu = r('lunch');
   if (work) { put(mm(s.leave), 0, { type: 'leave', text: lu ? 'Leave. Take your lunch box' : 'Leave for work' }); if (lu || id('lunch') === 'out') meal('lunch', 720, 0, lu ? 'box' : ''); }
-  else if (lu) meal('lunch', mm(s.eatLW) - up(lu.mins), lu.mins + 20, 'cook'); else if (id('lunch') === 'out') meal('lunch', mm(s.eatLW), 30, '');
-  const sn = r('snack'); if (sn) { if (sn.bake && !covered(d, 'snack')) meal('snack', mm(s.bakeTime), sn.mins, 'cook'); else meal('snack', 945, 0, sn.bake ? 'made' : ''); }
-  if (d.getDay() === s.shopDay) put(mm(s.shopTime), 90, { type: 'shop' });
+  else if (lu) meal('lunch', free0(mm(s.eatLW) - up(lu.mins), lu.mins), lu.mins + 20, 'cook'); else if (id('lunch') === 'out') meal('lunch', mm(s.eatLW), 30, '');
+  const taken = () => out.concat(S.busy.filter(x => +x.d === d.getDay()).map(x => ({ a: mm(x.a), b: mm(x.b) })));
+  const fit = (from, n) => { let a = from; for (let again = true; again;) { again = false; for (const o of taken()) if (o.b > o.a && a < o.b && a + n > o.a) { a = o.b; again = true; } } return a; };
+  if (d.getDay() === s.shopDay) put(fit(mm(s.shopTime), 90), 90, { type: 'shop' });
+  const sn = r('snack'); if (sn) { if (sn.bake && !covered(d, 'snack')) meal('snack', fit(mm(s.bakeTime), sn.mins), sn.mins, 'cook'); else meal('snack', 945, 0, sn.bake ? 'made' : ''); }
   let free = mm(s.cookTime); const sess = isPrepDay(d) ? S.prepDone[dk] ? { done: 1 } : prepSession(d) : null, su = r('supper'), inPot = su && covered(d, 'supper');
   if (sess && (sess.done || sess.portions)) { free = put(mm(work ? s.prepTime : s.prepTimeOff), sess.done ? 60 : sess.mins, { type: 'cook', dk }) + 20; if (su && !inPot) free = meal('supper', Math.max(free, mm(s.cookTime)), su.mins, 'cook') + 20; }
-  else if (su) free = meal('supper', free, su.mins, 'cook') + 20; else if (id('supper') === 'out') free = meal('supper', free, 30, '');
-  const fit = (from, n) => { let a = from; for (let again = true; again;) { again = false; for (const o of out) if (o.b > o.a && a < o.b && a + n > o.a) { a = o.b; again = true; } } return a; };
+  else if (su) free = meal('supper', Math.min(free, Math.max(work ? 1090 : 0, 1215 - up(su.mins))), su.mins, 'cook') + 20; // long ones start earlier, to eat by about 20:15 else if (id('supper') === 'out') free = meal('supper', free, 30, '');
   const ch = choresOn(d), tasks = tasksOn(d), from = work || d.getDay() === 7 ? free : mm(s.choreStart);
-  billsOn(d).forEach(b => put(work ? 1095 : 600, 0, { type: 'bill', b2: b }));
-  ch.filter(c => c.time).forEach(c => put(mm(c.time), c.mins, { type: 'chore', c }));
+  billsOn(d).forEach(b => put(work ? 1095 : free0(600, 5), 0, { type: 'bill', b2: b }));
+  ch.filter(c => c.time).forEach(c => put(free0(mm(c.time), c.mins), c.mins, { type: 'chore', c }));
   tasks.filter(x => x.time && x.date === dk).forEach(x => put(mm(x.time), x.mins, { type: 'task', x }));
   ch.filter(c => !c.time && c.id === 'dishes').forEach(c => put(fit(free, c.mins), c.mins, { type: 'chore', c }));
   ch.filter(c => !c.time && c.id !== 'dishes').sort((a, b) => work ? a.mins - b.mins : b.mins - a.mins).forEach(c => put(fit(from, c.mins), c.mins, { type: 'chore', c }));

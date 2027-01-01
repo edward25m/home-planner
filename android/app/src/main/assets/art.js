@@ -37,7 +37,12 @@ const PIC = {
 };
 const CHORE_PIC = [[/laundr|iron|cloth|shirt/, 'shirt'], [/bed|sheet/, 'bed'], [/rubbish|bin|trash/, 'bin'], [/toilet|sink|shower|bath|water/, 'tap'], [/sweep|mop|floor|dust|living/, 'broom'], [/fridge|old food/, 'bin']];
 const chorePic = c => box(PIC[(CHORE_PIC.find(([re]) => re.test(c.name.toLowerCase())) || [0, 'sponge'])[1]]);
-function rowPic(o, x) { return x.r ? plate(x.r) : o.type === 'chore' ? chorePic(o.c) : o.type === 'meal' ? box(PIC.coin) : box(PIC[{ leave: 'door', shop: 'basket', night: 'moon', bill: 'bill', task: 'note', cook: 'pot' }[o.type] || 'note']); }
+// A real photo when there is one, then the picture from a saved video, then the drawing.
+const src = (n, s) => 'photos/' + n + (s ? '_s' : '') + '.webp';
+const dish = r => r && PHOTO[r.id] ? `<img class="ph" loading="lazy" src="${src(PHOTO[r.id], 1)}" alt="">` : r && /^data:image\//.test(r.thumb || '') ? `<img class="ph" loading="lazy" src="${esc(r.thumb)}" alt="">` : plate(r);
+const bigSrc = r => !r ? '' : PHOTO[r.id] ? src(PHOTO[r.id]) : /^data:image\//.test(r.thumb || '') ? r.thumb : vidId(r.video) ? `https://i.ytimg.com/vi/${vidId(r.video)}/hqdefault.jpg` : '';
+const photo = (u, name = '') => u ? `<img class="big-ph" src="${esc(u)}" alt="${esc(name)}" onerror="this.remove()">` : '';
+function rowPic(o, x) { return x.r ? dish(x.r) : o.type === 'chore' ? chorePic(o.c) : o.type === 'meal' ? box(PIC.coin) : box(PIC[{ leave: 'door', shop: 'basket', night: 'moon', bill: 'bill', task: 'note', cook: 'pot' }[o.type] || 'note']); }
 
 // Things in the house: a shape and two colours
 const SHAPE = {
