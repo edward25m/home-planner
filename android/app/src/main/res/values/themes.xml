@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AppTheme" parent="android:Theme.DeviceDefault.DayNight">
-        <item name="android:windowNoTitle">true</item>
-        <item name="android:windowActionBar">false</item>
-        <item name="android:colorAccent">#1D4ED8</item>
-        <item name="android:colorPrimary">#1D4ED8</item>
+    <style name="AppTheme" parent="android:Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowBackground">@color/w_head</item>
+        <item name="android:statusBarColor">@color/w_head</item>
+        <item name="android:colorAccent">#C22D15</item>
+        <item name="android:colorPrimary">#C22D15</item>
     </style>
 </resources>

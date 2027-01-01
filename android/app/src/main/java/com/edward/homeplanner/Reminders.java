@@ -53,7 +53,7 @@ public final class Reminders {
     }
 
     public static void startTimer(Context c, int seconds, String label) {
-        set(c, System.currentTimeMillis() + seconds * 1000L, pending(c, TIMER_ID, "⏰ Time's up", label, "timer", "", true));
+        set(c, System.currentTimeMillis() + seconds * 1000L, pending(c, TIMER_ID, "Time's up", label, "timer", "", true));
     }
 
     public static void cancelTimer(Context c) {

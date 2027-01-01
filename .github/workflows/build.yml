@@ -27,9 +27,9 @@ jobs:
       - run: mkdir -p out && cp android/app/build/outputs/apk/release/app-release.apk out/HomePlanner.apk
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: Home Planner 1.0.${{ github.run_number }}
+          tag_name: v2.0.${{ github.run_number }}
+          name: Home Planner 2.0.${{ github.run_number }}
           body: |
-            **Phone (Android 8+):** download HomePlanner.apk and open it to install (or tap ⚙️ > Check for updates inside the app).
+            **Phone (Android 8+):** download HomePlanner.apk and open it to install (or tap Settings > Check for updates inside the app).
           files: out/HomePlanner.apk
           make_latest: true

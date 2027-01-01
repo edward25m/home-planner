@@ -17,7 +17,7 @@ public final class Notify {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm == null) return;
         NotificationChannel r = new NotificationChannel(REMIND, "Reminders", NotificationManager.IMPORTANCE_HIGH);
-        r.setDescription("Meal prep, cooking, shopping and chore reminders");
+        r.setDescription("Cooking, chores, shopping and bills");
         nm.createNotificationChannel(r);
         NotificationChannel t = new NotificationChannel(TIMER, "Cooking timers", NotificationManager.IMPORTANCE_HIGH);
         t.setDescription("When a cooking timer finishes");
@@ -36,7 +36,7 @@ public final class Notify {
         PendingIntent pi = PendingIntent.getActivity(c, id, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(c, timer ? TIMER : REMIND)
                 .setSmallIcon(R.drawable.ic_notif)
-                .setColor(0xFF1D4ED8)
+                .setColor(0xFFE8452C)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))

@@ -27,7 +27,7 @@ import java.util.Locale;
 /**
  * Home screen widget: the rest of today, in time order, with ticks.
  * The page works out the next 14 days and stores them here. Ticks made on the widget are kept
- * until the app opens, which then does the real work (kitchen amounts, streak and so on).
+ * until the app opens, which then does the real work (amounts at home, lunch boxes and so on).
  */
 public class DayWidget extends AppWidgetProvider {
     private static final String TICK = "com.edward.homeplanner.TICK", REFRESH = "com.edward.homeplanner.REFRESH";
@@ -106,7 +106,7 @@ public class DayWidget extends AppWidgetProvider {
                 boolean land = c.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
                 int h = o.getInt(land ? AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT : AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 180);
                 RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_day);
-                next = fill(c, v, items, Math.max(46, h - 50));
+                next = fill(c, v, items, Math.max(46, h - 60));
                 m.updateAppWidget(id, v);
             }
             AlarmManager am = c.getSystemService(AlarmManager.class);
@@ -160,7 +160,7 @@ public class DayWidget extends AppWidgetProvider {
             for (JSONObject o : b) { if (room < 46) break; v.addView(R.id.w_rows, row(c, o, now, false)); room -= 46; shown++; }
         }
         v.setViewVisibility(R.id.w_empty, shown == 0 ? View.VISIBLE : View.GONE);
-        v.setTextViewText(R.id.w_empty, covered ? "All done for today 🎉" : "Open Home Planner to load your day");
+        v.setTextViewText(R.id.w_empty, covered ? "All done for today" : "Open Home Planner to load your day");
         return next;
     }
 
@@ -169,7 +169,7 @@ public class DayWidget extends AppWidgetProvider {
         String d = o.optString("d"), u = o.optString("u"), name = o.optString("n");
         boolean is = o.optBoolean("is"), late = today && !is && o.optBoolean("k") && o.optLong("end") < now;
         r.setTextViewText(R.id.r_time, o.optString("t"));
-        r.setTextColor(R.id.r_time, c.getColor(late ? R.color.w_late : R.color.w_blue));
+        r.setTextColor(R.id.r_time, c.getColor(late ? R.color.w_late : R.color.w_text));
         r.setTextViewText(R.id.r_name, name);
         String sub = o.optString("s");
         r.setTextViewText(R.id.r_sub, late ? "Late · " + sub : sub);

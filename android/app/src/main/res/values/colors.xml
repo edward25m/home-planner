@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="w_bg">#FFFFFF</color>
-    <color name="w_text">#14213D</color>
-    <color name="w_muted">#64708A</color>
-    <color name="w_blue">#1D4ED8</color>
-    <color name="w_late">#B45309</color>
+    <color name="w_bg">#FFF9EC</color>
+    <color name="w_head">#FFC629</color>
+    <color name="w_text">#201512</color>
+    <color name="w_muted">#6B5A50</color>
+    <color name="w_on">#2F9E55</color>
+    <color name="w_late">#C22D15</color>
+    <color name="icon_bg">#FFC629</color>
 </resources>
