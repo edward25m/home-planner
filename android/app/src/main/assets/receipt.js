@@ -34,3 +34,8 @@ function matchItem(name, prices) {
   for (const k in prices) { if (!/^i/.test(k) || RECEIPT_WORDS[k]) continue; const c = prices[k].name.toLowerCase().split(/\W+/).filter(x => x.length > 3 && w.includes(x)).length; if (c > n) { n = c; best = k; } }
   return best;
 }
+// "SUGAR BROWN 1X20 KG" is 20, "OIL 750ML" is 0.75. Only for things counted in kg or litres.
+function sizeOf(name, unit) {
+  if (unit !== 'kg' && unit !== 'L') return 0; const m = new RegExp(unit === 'kg' ? '(\\d+(?:\\.\\d+)?)\\s*(kgs?|g|gm)\\b' : '(\\d+(?:\\.\\d+)?)\\s*(l|lt|ltr|litres?|ml)\\b', 'i').exec(name); if (!m) return 0;
+  const n = +m[1] / (/^(g|gm|ml)$/i.test(m[2]) ? 1000 : 1); return n >= 0.02 && n <= 100 ? n : 0;
+}

@@ -229,7 +229,7 @@ function lasts(k) {
   const rate = u.n / days, left = (S.kitchen[k] || 0) / rate; return { left: Math.round(left), out: addDays(today(), Math.round(left)), each: Math.round(P(k).pack / rate) };
 }
 function lowItems() { return Object.keys(S.prices).filter(k => hasIt(k) && !S.never[k] && !P(k).keep).map(k => ({ k, l: lasts(k) })).filter(x => x.l && x.l.left <= 7); }
-function addPrice(k, price, at, d) { const p = S.prices[k]; if (!p) return; p.price = price; p.paid = price > 0; if (at) p.at = at; else delete p.at; if (!price) return; const h = S.hist[k] = S.hist[k] || [], dk = d || key(today()), l = h[h.length - 1]; if (l && l.d === dk && (l.at === at || !l.at)) Object.assign(l, { p: price, at: at || '' }); else h.push({ d: dk, p: price, at: at || '' }); if (h.length > 40) h.shift(); }
+function addPrice(k, price, at, d) { const p = S.prices[k]; if (!p) return; p.price = price; p.paid = price > 0; if (at) p.at = at; else delete p.at; if (!price) return; const h = S.hist[k] = S.hist[k] || [], dk = d || key(today()), l = h[h.length - 1]; if (l && l.d === dk && (l.at === at || !l.at) && (!l.z || l.z === p.packName)) Object.assign(l, { p: price, at: at || '' }); else h.push({ d: dk, p: price, at: at || '', z: p.packName }); if (h.length > 40) h.shift(); }
 
 // ---------------------------------------------------------------- the planner
 function baseOf(r) { const h = k => r.ing.some(i => i.k === k); return h('ufa') ? 'nsima' : h('rice') ? 'rice' : (h('spaghetti') || h('macaroni') || h('noodles')) ? 'pasta' : (h('potatoes') || h('sweetpot')) ? 'potato' : ''; }
@@ -323,7 +323,8 @@ const choreDoneOn = (id, d) => !!(S.choreDone[key(d)] || {})[id];
 // Each day takes the ones that have waited longest until the day is full. What you miss simply waits for tomorrow.
 function planChores() {
   if (chorePlan && chorePlan.day === key(today())) return chorePlan.days; const t = today(), last = {}, days = {};
-  const start = c => { for (let i = 1; i <= 40; i++) if (choreDoneOn(c.id, addDays(t, -i))) return addDays(t, -i); let h = 0; for (const x of c.id) h = (h * 31 + x.charCodeAt(0)) % 97; return addDays(t, -(h % Math.max(1, c.every)) - 1); };
+  // A chore that was never ticked counts from a fixed day, spread out so they don't all come at once.
+  const start = c => { for (let i = 1; i <= Math.max(40, c.every * 2); i++) if (choreDoneOn(c.id, addDays(t, -i))) return addDays(t, -i); if (!c.s) { let h = 0; for (const x of c.id) h = (h * 31 + x.charCodeAt(0)) % 97; c.s = key(addDays(t, -(h % Math.max(1, c.every)) - 1)); } return parse(c.s); };
   S.chores.forEach(c => { if (c.every) last[c.id] = start(c); });
   for (let i = 0; i < 21; i++) {
     const d = addDays(t, i), work = isWork(d); let room = isPrepDay(d) ? 8 : work ? 15 : 75; const out = [];
