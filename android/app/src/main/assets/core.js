@@ -48,7 +48,7 @@ function fresh() {
     ing: r.ing.map(([k, q]) => ({ k, q })), steps: r.steps.map(s => (s.ns ? { t: s.t, mins: s.mins || 0, ns: true } : { t: s.t, mins: s.mins || 0 }))
   }));
   return {
-    v: 6,
+    v: 7,
     settings: {
       name: 'Edward', foodBudget: 150000, outCost: 3000, shopLimit: 0, dark: false,
       people: 1, fridge: null, oven: true, bases: ['rice', 'pasta', 'potato', 'nsima'], prots: ['chicken', 'meat', 'beans'], leave: '06:30', eatBW: '08:30', eatLW: '12:30', bakeTime: '14:00', choreStart: '09:30',
@@ -73,7 +73,7 @@ function bringUpToDate() {
   if (v < 2) { for (const r of f.recipes) if (!S.recipes.find(x => x.id === r.id)) S.recipes.push(r); S.recipes.forEach(r => { if (r.sum === undefined) { r.sum = ''; r.vt = ''; } }); S.plan = {}; S.kitchen = {}; }
   for (const k of Object.keys(f)) if (S[k] === undefined) S[k] = f[k];
   for (const k of Object.keys(f.settings)) if (S.settings[k] === undefined) S.settings[k] = f.settings[k];
-  if (v < 4) upgrade4(f); if (v < 5) upgrade5(f); if (v < 6) upgrade6(f); S.v = 6;
+  if (v < 4) upgrade4(f); if (v < 5) upgrade5(f); if (v < 6) upgrade6(f); if (v < 7) upgrade7(); S.v = 7;
 }
 // Version 4: real prices from receipts, and everything at home counted on 1 January 2027.
 function upgrade4(f) {
@@ -111,6 +111,16 @@ function upgrade6(f) {
   if (!S.prices.bread.paid) addPrice('bread', 4800, '');
   for (const [k, q] of [['tomato', 6], ['onion', 6], ['cabbage', 1]]) { if (!hasIt(k)) { S.kitchen[k] = q; S.guess[k] = 1; S.use[k] = { s: key(today()), n: 0 }; } delete S.manual[k]; delete S.never[k]; }
   wipe(nextShop(), addDays(today(), 28)); // meals before the next shop stay, so he sees what each one is missing
+}
+// Version 7: the goat meat bought on 1 January 2027, unless he already typed it in himself.
+function upgrade7() {
+  const q = 0.805, day = '2027-01-01', g = S.prices.goat; if (!g || (g.paid && g.price === 19500)) return;
+  addPrice('goat', 19500, '', day); S.kitchen.goat = (S.kitchen.goat || 0) + q; if (!S.use.goat) S.use.goat = { s: day, n: 0 }; delete S.manual.goat; delete S.never.goat; delete S.guess.goat;
+  S.spends.push({ id: uid(), date: day, amount: 15700, where: 'Goat meat', note: '' });
+  // Use it in the next batch while it is fresh.
+  const t = today(); if (key(t) > '2027-01-03' || !R('goatrice')) return;
+  for (let i = 0; i < 3; i++) { const b = addDays(t, i); if (!isPrepDay(b) || S.prepDone[key(b)] || done(b, 'supper')) continue;
+    for (let j = 0; j <= 3; j++) { const d = addDays(b, j), s = j ? 'lunch' : 'supper', c = batchDay(d, s), p = S.plan[key(d)]; if (c && key(c) === key(b) && !(p && p.m && p.m[s])) setMeal(d, s, 'goatrice'); } return; }
 }
 let saveTimer, chorePlan = null;
 function save() {

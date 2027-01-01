@@ -448,9 +448,9 @@ const RECEIPT_WORDS = {
 
 // ================================================================ version 6: all meals, prices nearer to what shops really charge
 // Guesses raised in line with the prices Edward really paid. They stay marked as guesses until he saves a real one.
-const GUESS6 = { ufa: 28000, rice: 28000, curry: 4500, phala: 5000, soya: 5500, beans: 5500, chicken: 14000, beef: 16000, mince: 9500, pork: 8500, goat: 16000, milk: 4500, tomato: 300, onion: 400, garlic: 1000, pepper: 500, carrot: 350, cabbage: 2500, potatoes: 2500, flour: 12000, bakingp: 3500, yeast: 1500, margarine: 9500, macaroni: 4500, spaghetti: 4500, noodles: 1800, cheese: 14000, groundnuts: 4500, popcorn: 3500, eggs: 15000 };
+const GUESS6 = { ufa: 28000, rice: 28000, curry: 4500, phala: 5000, soya: 5500, beans: 5500, chicken: 14000, beef: 16000, mince: 9500, pork: 8500, goat: 19500, milk: 4500, tomato: 300, onion: 400, garlic: 1000, pepper: 500, carrot: 350, cabbage: 2500, potatoes: 2500, flour: 12000, bakingp: 3500, yeast: 1500, margarine: 9500, macaroni: 4500, spaghetti: 4500, noodles: 1800, cheese: 14000, groundnuts: 4500, popcorn: 3500, eggs: 15000 };
 const OLD5 = {}; for (const k in GUESS6) { OLD5[k] = DEFAULT_PRICES[k].price; DEFAULT_PRICES[k].price = GUESS6[k]; }
-Object.assign(DEFAULT_PRICES.bread, { price: 4800, paid: true });
+Object.assign(DEFAULT_PRICES.bread, { price: 4800, paid: true }); DEFAULT_PRICES.goat.paid = true;
 const q6 = (id, name, mins, keeps, first, ing, steps, more = {}) => ({ id, name, emoji: '', meals: ['lunch', 'supper'], mins, prep: keeps > 1, keeps, first, ing, steps: steps.map(s => (Array.isArray(s) ? { t: s[0], mins: s[1] } : s.t ? s : { t: s })), ...more });
 const MORE6 = [
   q6('nsimacab', 'Nsima with cabbage and tomato', 30, 1, 'Cut a quarter of the cabbage.', [['ufa', 0.2], ['cabbage', 0.2], ['tomato', 2], ['onion', 0.5], ['oil', 0.02], ['salt', 0.003]], ['Slice the cabbage thin. Chop the onion and tomatoes.', ['Fry the onion in oil until soft.', 3], ['Add the tomatoes and salt. Cook down.', 5], ['Add the cabbage. Stir, put the lid on and cook until soft but still a little crunchy.', 7], ...NSIMA_STEPS]),
